@@ -1,0 +1,12 @@
+train:
+  _target_: src.datasets.avss_dataset.AvssDataset
+  split: train
+  mouths: false
+val:
+  _target_: src.datasets.avss_dataset.AvssDataset
+  split: train
+  mouths: false
+test:
+  _target_: src.datasets.avss_dataset.AvssDataset
+  split: train
+  mouths: false

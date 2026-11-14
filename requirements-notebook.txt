@@ -1,0 +1,16 @@
+# Colab/Kaggle: reuse installed packages; install without --upgrade.
+torch
+torchvision
+torchmetrics
+numpy
+tqdm
+matplotlib
+pandas
+wandb
+comet_ml
+hydra-core
+soundfile==0.14.0
+
+black
+isort
+pre-commit

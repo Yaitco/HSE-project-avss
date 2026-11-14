@@ -1,14 +1,21 @@
-torch==2.2.0
-torchvision==0.17.0
-torchmetrics
-numpy==1.26.4
-tqdm
-matplotlib
-pandas
-wandb
+# Versions inferred from GPU release diffs through Kaggle image v173 (2026-10-30).
+# Source: https://github.com/Kaggle/docker-python/releases
+# PyTorch public versions accept the image's +cu130 builds as well.
+# In Colab/Kaggle use requirements-notebook.txt to preserve installed versions.
+torch==2.11.0
+torchvision==0.26.0
+torchmetrics==1.9.0
+numpy==2.1.3
+tqdm==4.67.3
+matplotlib==3.10.0
+pandas==2.3.3
+wandb==0.28.1
+soundfile==0.14.0
+
+# No installed version established from Kaggle GPU release diffs.
 comet_ml
 hydra-core
-
-black
-isort
 pre-commit
+
+black==26.10.1
+isort==5.13.2
