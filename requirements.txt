@@ -19,3 +19,6 @@ pre-commit
 
 black==26.10.1
 isort==5.13.2
+
+pesq==0.0.4
+pystoi==0.4.1

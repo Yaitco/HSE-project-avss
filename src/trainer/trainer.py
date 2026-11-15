@@ -1,6 +1,12 @@
 from src.metrics.tracker import MetricTracker
 from src.trainer.base_trainer import BaseTrainer
 
+import torch
+from torch.utils.flop_counter import FlopCounterMode
+from torch.nn.attention import SDPBackend, sdpa_kernel
+
+import pandas as pd
+from time import perf_counter
 
 class Trainer(BaseTrainer):
     """
@@ -32,6 +38,10 @@ class Trainer(BaseTrainer):
         metric_funcs = self.metrics["inference"]
         if self.is_train:
             metric_funcs = self.metrics["train"]
+            
+            torch.cuda.synchronize(self.device)
+            step_start = perf_counter()
+            
             self.optimizer.zero_grad()
 
         outputs = self.model(**batch)
@@ -44,15 +54,18 @@ class Trainer(BaseTrainer):
             batch["loss"].backward()  # sum of all losses is always called loss
             self._clip_grad_norm()
             self.optimizer.step()
+            torch.cuda.synchronize(self.device)
+            training_step_time_ms = (perf_counter() - step_start) * 1000
+            self.training_step_times.append(training_step_time_ms)
             if self.lr_scheduler is not None:
                 self.lr_scheduler.step()
 
         # update metrics for each loss (in case of multiple losses)
         for loss_name in self.config.writer.loss_names:
-            metrics.update(loss_name, batch[loss_name].item())
+            metrics.update(loss_name, batch[loss_name].item(), n=batch["mixture"].size(0))
 
         for met in metric_funcs:
-            metrics.update(met.name, met(**batch))
+            metrics.update(met.name, met(**batch), n=batch["mixture"].size(0))
         return batch
 
     def _log_batch(self, batch_idx, batch, mode="train"):
@@ -73,7 +86,80 @@ class Trainer(BaseTrainer):
         # logging scheme might be different for different partitions
         if mode == "train":  # the method is called only every self.log_step steps
             # Log Stuff
-            pass
+            self.log_training_time()
         else:
             # Log Stuff
             pass
+
+    def log_performance(self):
+        self.training_step_times = []
+        weights_path = self.checkpoint_dir / "model_weights.pth"
+        weights_path.parent.mkdir(parents=True, exist_ok=True)
+
+        torch.save(self.model.state_dict(), weights_path)
+        model_size_mb = weights_path.stat().st_size / (1024 ** 2)
+
+        device = next(self.model.parameters()).device
+        mixture = torch.randn(1, 32000, device=device)
+        was_training = self.model.training
+        self.model.eval()
+
+        fastpath = torch.backends.mha.get_fastpath_enabled()
+        torch.backends.mha.set_fastpath_enabled(False)
+
+        with torch.no_grad(), sdpa_kernel(SDPBackend.MATH):
+            with FlopCounterMode(display=False) as counter:
+                self.model(mixture=mixture)
+
+        flops = counter.get_total_flops()
+        torch.backends.mha.set_fastpath_enabled(fastpath)
+
+        with torch.inference_mode():
+            for _ in range(5):
+                self.model(mixture=mixture)
+
+            torch.cuda.synchronize(device)
+
+            torch.cuda.reset_peak_memory_stats(device)
+            start = perf_counter()
+
+            for _ in range(10):
+                self.model(mixture=mixture)
+                torch.cuda.synchronize(device)
+
+            inference_time_ms = (perf_counter() - start) * 1000 / 10
+            peak_gpu_memory_mb = (torch.cuda.max_memory_allocated(device) / (1024 ** 2))
+
+        
+        self.model.train(was_training)
+
+        self.performance = {
+            type(self.model).__name__: {
+                "num_parameters": sum(p.numel() for p in self.model.parameters()),
+                "model_size_mb": model_size_mb,
+                "inference_time_ms": inference_time_ms,
+                "peak_gpu_memory_mb": peak_gpu_memory_mb,
+                "training_step_time_ms": None,
+                "FLOPs": flops
+            }
+        }
+
+        self.writer.add_table(
+            "performance",
+            pd.DataFrame.from_dict(self.performance, orient="index"), overwrite=True
+        )
+
+    def log_training_time(self):
+        times = self.training_step_times[5:]
+
+        if not times:
+            return
+
+        model_name = type(self.model).__name__
+
+        self.performance[model_name]["training_step_time_ms"] = (sum(times) / len(times))
+
+        self.writer.add_table(
+            "performance",
+            pd.DataFrame.from_dict(self.performance, orient="index"), overwrite=True
+        )

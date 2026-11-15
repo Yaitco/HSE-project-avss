@@ -232,7 +232,7 @@ class CometMLWriter:
             values=values_for_hist, name=self._object_name(hist_name), step=self.step
         )
 
-    def add_table(self, table_name, table: pd.DataFrame):
+    def add_table(self, table_name, table: pd.DataFrame, overwrite=False):
         """
         Log table to the experiment tracker.
 
@@ -240,12 +240,20 @@ class CometMLWriter:
             table_name (str): name of the table to use in the tracker.
             table (DataFrame): table content.
         """
+        if overwrite:
+            self.exp.log_asset_data(
+                table.to_csv(),
+                name=f"{table_name}.csv",
+                overwrite=True,
+                step=self.step
+            )
+            return
+            # log_table does not support step directly
         self.exp.set_step(self.step)
-        # log_table does not support step directly
         self.exp.log_table(
             filename=self._object_name(table_name) + ".csv",
             tabular_data=table,
-            headers=True,
+            headers=True
         )
 
     def add_images(self, image_names, images):

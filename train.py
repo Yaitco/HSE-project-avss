@@ -70,7 +70,11 @@ def main(config):
         skip_oom=config.trainer.get("skip_oom", True),
     )
 
+    writer.set_step(0, mode="train")
+    trainer.log_performance()
     trainer.train()
+    writer.set_step(writer.step, mode="train")
+    trainer.log_training_time()
 
 
 if __name__ == "__main__":
