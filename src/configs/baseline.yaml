@@ -10,9 +10,13 @@ optimizer:
   _target_: torch.optim.Adam
   lr: 3e-4
 lr_scheduler:
-  _target_: torch.optim.lr_scheduler.StepLR
-  gamma: 0.9
-  step_size: ${trainer.epoch_len}
+  _target_: torch.optim.lr_scheduler.ReduceLROnPlateau
+  mode: max
+  factor: 0.5
+  patience: 5
+  threshold: 0.02
+  threshold_mode: abs
+  min_lr: 1e-6
 loss_function:
   _target_: src.loss.PITSISNRi
 trainer:

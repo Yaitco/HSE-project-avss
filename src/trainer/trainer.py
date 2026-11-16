@@ -56,16 +56,11 @@ class Trainer(BaseTrainer):
             self.scaler.scale(batch["loss"]).backward()  # sum of all losses is always called loss
             self.scaler.unscale_(self.optimizer)
             self._clip_grad_norm()
-            previous_scale = self.scaler.get_scale()
             self.scaler.step(self.optimizer)
             self.scaler.update()
             torch.cuda.synchronize(self.device)
             training_step_time_ms = (perf_counter() - step_start) * 1000
             self.training_step_times.append(training_step_time_ms)
-
-            if self.lr_scheduler is not None:
-                if self.scaler.get_scale() >= previous_scale:
-                    self.lr_scheduler.step()
 
         # update metrics for each loss (in case of multiple losses)
         for loss_name in self.config.writer.loss_names:
