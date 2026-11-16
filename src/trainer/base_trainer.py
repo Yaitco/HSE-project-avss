@@ -69,6 +69,10 @@ class BaseTrainer:
         self.model = model
         self.criterion = criterion
         self.optimizer = optimizer
+
+        self.use_amp = self.cfg_trainer.get("amp", False)
+        self.scaler = torch.amp.GradScaler("cuda", enabled=self.use_amp)
+
         self.lr_scheduler = lr_scheduler
         self.batch_transforms = batch_transforms
 

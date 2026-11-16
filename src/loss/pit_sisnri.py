@@ -9,6 +9,9 @@ class PITSISNRi(nn.Module):
         self.max_si_snr = max_si_snr
 
     def si_snr(self, s_hat: torch.Tensor, s: torch.Tensor) -> torch.Tensor:
+        s_hat = s_hat.float()
+        s = s.to(device=s_hat.device, dtype=torch.float32)
+        
         s_hat = s_hat - s_hat.mean(dim=-1, keepdim=True)
         s = s - s.mean(dim=-1, keepdim=True)
         s_target = ((s_hat * s).sum(dim=-1, keepdim=True) / ((s**2).sum(dim=-1, keepdim=True) + self.eps)) * s

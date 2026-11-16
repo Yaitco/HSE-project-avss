@@ -46,7 +46,8 @@ class PositionalEncoding(nn.Module):
 
     def forward(self, features: torch.Tensor) -> torch.Tensor:
         pos = torch.arange(features.size(1), device=features.device)
-        encoding = torch.zeros(1, features.size(1), self.d_model, device=features.device)
+        # encoding = torch.zeros(1, features.size(1), self.d_model, device=features.device)
+        encoding = torch.zeros_like(features[:1])
 
         for i in range(0, self.d_model, 2):
             angles = pos / (10000 ** (i / self.d_model))

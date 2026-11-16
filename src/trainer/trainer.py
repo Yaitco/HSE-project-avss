@@ -44,21 +44,28 @@ class Trainer(BaseTrainer):
             
             self.optimizer.zero_grad()
 
-        outputs = self.model(**batch)
+        with torch.autocast(device_type="cuda", dtype=torch.float16, enabled=self.use_amp):
+            outputs = self.model(**batch)
+
         batch.update(outputs)
 
         all_losses = self.criterion(**batch)
         batch.update(all_losses)
 
         if self.is_train:
-            batch["loss"].backward()  # sum of all losses is always called loss
+            self.scaler.scale(batch["loss"]).backward()  # sum of all losses is always called loss
+            self.scaler.unscale_(self.optimizer)
             self._clip_grad_norm()
-            self.optimizer.step()
+            previous_scale = self.scaler.get_scale()
+            self.scaler.step(self.optimizer)
+            self.scaler.update()
             torch.cuda.synchronize(self.device)
             training_step_time_ms = (perf_counter() - step_start) * 1000
             self.training_step_times.append(training_step_time_ms)
+
             if self.lr_scheduler is not None:
-                self.lr_scheduler.step()
+                if self.scaler.get_scale() >= previous_scale:
+                    self.lr_scheduler.step()
 
         # update metrics for each loss (in case of multiple losses)
         for loss_name in self.config.writer.loss_names:
@@ -114,7 +121,7 @@ class Trainer(BaseTrainer):
         flops = counter.get_total_flops()
         torch.backends.mha.set_fastpath_enabled(fastpath)
 
-        with torch.inference_mode():
+        with torch.inference_mode(), torch.autocast(device_type="cuda", dtype=torch.float16, enabled=self.use_amp):
             for _ in range(5):
                 self.model(mixture=mixture)
 
