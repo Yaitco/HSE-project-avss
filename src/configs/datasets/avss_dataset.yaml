@@ -4,9 +4,9 @@ train:
   mouths: false
 val:
   _target_: src.datasets.avss_dataset.AvssDataset
-  split: train
+  split: val
   mouths: false
 test:
   _target_: src.datasets.avss_dataset.AvssDataset
-  split: train
+  split: test
   mouths: false
