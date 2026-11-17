@@ -69,6 +69,11 @@ def get_dataloaders(config, device):
     dataloaders = {}
     for dataset_partition in config.datasets.keys():
         dataset = datasets[dataset_partition]
+        sampler_config = config.get("samplers", {}).get(dataset_partition)
+        sampler = (
+            instantiate(sampler_config, n_sources=len(dataset.data))
+            if sampler_config is not None else None
+        )
 
         assert config.dataloader.batch_size <= len(dataset), (
             f"The batch size ({config.dataloader.batch_size}) cannot "
@@ -80,7 +85,8 @@ def get_dataloaders(config, device):
             dataset=dataset,
             collate_fn=collate_fn,
             drop_last=(dataset_partition == "train"),
-            shuffle=(dataset_partition == "train"),
+            shuffle=(dataset_partition == "train" and sampler is None),
+            sampler=sampler,
             worker_init_fn=set_worker_seed,
         )
         dataloaders[dataset_partition] = partition_dataloader

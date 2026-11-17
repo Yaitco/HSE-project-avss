@@ -9,7 +9,7 @@ from torch.utils.data import Dataset
 from src.utils.io_utils import ROOT_PATH
 
 class DynamicMixingDataset(Dataset):
-    def __init__(self, split, mouths, data_dir=None):
+    def __init__(self, split, mouths, data_dir=None, transforms=None):
         assert split in ['train', 'test']
 
         if data_dir is None:
@@ -21,6 +21,7 @@ class DynamicMixingDataset(Dataset):
         self.data_dir = data_dir
 
         self.mouths = mouths
+        self.transforms = transforms
 
         data = []
         audio_dir = Path(data_dir) / "audio" / split
@@ -78,7 +79,7 @@ class DynamicMixingDataset(Dataset):
         wf1, sr1 = self._read_audio(entry1["path"])
         wf2, sr2 = self._read_audio(entry2["path"])
 
-        assert sr1 == sr2 == self.sample_rate
+        assert sr1 == sr2
 
         item = {
             's1': wf1,
@@ -93,4 +94,6 @@ class DynamicMixingDataset(Dataset):
             item['mouths1'] = mouths1
             item['mouths2'] = mouths2
 
+        if self.transforms is not None:
+            item = self.transforms(item)
         return item

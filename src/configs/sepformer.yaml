@@ -3,33 +3,29 @@ defaults:
   - writer: cometml
   - dataloader: example
   - metrics: metrics
+  - transforms: audio_samples
+  - samplers: dynamic_mixing
   - _self_
 
 # null selects AvssDataset's default directory; override with an absolute path.
 data_dir: null
 datasets:
   train:
-    _target_: src.datasets.avss_dataset.AvssDataset
+    _target_: src.datasets.dm_dataset.DynamicMixingDataset
     split: train
     mouths: false
     data_dir: ${data_dir}
+    transforms: ${transforms.sample_transforms.train}
   val:
     _target_: src.datasets.avss_dataset.AvssDataset
     split: val
     mouths: false
     data_dir: ${data_dir}
+    transforms: ${transforms.sample_transforms.inference}
 
 dataloader:
-  batch_size: 1
+  batch_size: 4
   num_workers: 3
-
-transforms:
-  instance_transforms:
-    train: null
-    inference: null
-  batch_transforms:
-    train: null
-    inference: null
 
 # Lightweight training validation; evaluate PESQ/STOI/SDRi separately.
 metrics:
@@ -69,21 +65,21 @@ lr_scheduler:
 
 writer:
   project_name: avss
-  run_name: sepformer_fp32_compile_b1_seed1234
+  run_name: sepformer_fp16_compile_b4_seed42
 
 trainer:
   log_step: 50
   n_epochs: 100
-  epoch_len: null
+  epoch_len: null # full pass over pairs emitted by DynamicMixingSampler
   device_tensors: [mixture, sources]
   device: cuda
-  seed: 1234
+  seed: 42
   resume_from: null
   override: false
   save_dir: saved
   save_period: 5
   monitor: max val_SI-SNRi
-  early_stop: 0
+  early_stop: 0 # disabled: run all 100 epochs
   max_grad_norm: 5.0
   skip_oom: false
   # Plateau currently receives result["val_SI-SNRi"] in BaseTrainer.

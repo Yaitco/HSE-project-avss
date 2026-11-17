@@ -3,32 +3,28 @@ defaults:
   - model: conv_tasnet
   - writer: cometml
   - dataloader: example
+  - transforms: audio_samples
+  - samplers: dynamic_mixing
   - _self_
 
 # null selects AvssDataset's default directory; override with an absolute path.
 data_dir: null
 datasets:
   train:
-    _target_: src.datasets.avss_dataset.AvssDataset
+    _target_: src.datasets.dm_dataset.DynamicMixingDataset
     split: train
     mouths: false
     data_dir: ${data_dir}
+    transforms: ${transforms.sample_transforms.train}
   val:
     _target_: src.datasets.avss_dataset.AvssDataset
     split: val
     mouths: false
     data_dir: ${data_dir}
+    transforms: ${transforms.sample_transforms.inference}
 
 dataloader:
   batch_size: 16
-
-transforms:
-  instance_transforms:
-    train: null
-    inference: null
-  batch_transforms:
-    train: null
-    inference: null
 
 # Lightweight training validation; evaluate PESQ/STOI/SDRi separately.
 metrics:

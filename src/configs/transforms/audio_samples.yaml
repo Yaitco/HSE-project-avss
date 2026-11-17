@@ -1,0 +1,22 @@
+# Each transform receives and returns a complete sample dictionary on CPU.
+source_augmentations:
+  _target_: torch.nn.Sequential
+  _args_: []
+mixture_augmentations:
+  _target_: torch.nn.Sequential
+  _args_: []
+
+sample_transforms:
+  train:
+    _target_: torch.nn.Sequential
+    _args_:
+      - ${transforms.source_augmentations}
+      - _target_: src.transforms.MixSources
+      - ${transforms.mixture_augmentations}
+      - _target_: src.transforms.PackSources
+  inference:
+    _target_: src.transforms.PackSources
+
+batch_transforms:
+  train: null
+  inference: null

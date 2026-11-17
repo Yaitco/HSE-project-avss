@@ -1,0 +1,5 @@
+train:
+  _target_: src.datasets.dm_sampler.DynamicMixingSampler
+# n_sources is supplied from the dataset's individual-source pool.
+val: null
+test: null
