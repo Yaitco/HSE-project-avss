@@ -280,7 +280,8 @@ class BaseTrainer:
                     batch,
                     metrics=self.evaluation_metrics,
                 )
-            self.writer.set_step(epoch * self.epoch_len, part)
+            # self.writer.set_step(epoch * self.epoch_len, part)
+            self.writer.set_step(epoch, part)
             self._log_scalars(self.evaluation_metrics)
             self._log_batch(
                 batch_idx, batch, part
