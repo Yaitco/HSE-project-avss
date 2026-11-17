@@ -38,6 +38,17 @@ metrics:
       name: SI-SNRi
       eps: 1e-8
 
+    - _target_: src.metrics.PESQ
+      name: PESQ
+      sample_rate: 16000
+
+    - _target_: src.metrics.STOI
+      name: STOI
+      sample_rate: 16000
+
+    - _target_: src.metrics.SDRi
+      name: SDRi
+
 optimizer:
   _target_: torch.optim.Adam
   lr: 1e-3
