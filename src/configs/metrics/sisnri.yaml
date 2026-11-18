@@ -1,0 +1,6 @@
+# Fast validation during training; full metrics remain in metrics.yaml.
+train: []
+inference:
+  - _target_: src.metrics.SISNRi
+    name: SI-SNRi
+    eps: 1e-8

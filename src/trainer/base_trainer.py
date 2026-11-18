@@ -207,7 +207,7 @@ class BaseTrainer:
         self.is_train = True
         self.model.train()
         self.train_metrics.reset()
-        self.writer.set_step((epoch - 1) * self.epoch_len)
+        self.writer.set_step((epoch - 1) * self.epoch_len, epoch=epoch)
         self.writer.add_scalar("epoch", epoch)
         for batch_idx, batch in enumerate(
             tqdm(self.train_dataloader, desc="train", total=self.epoch_len)
@@ -229,7 +229,9 @@ class BaseTrainer:
 
             # log current results
             if batch_idx % self.log_step == 0:
-                self.writer.set_step((epoch - 1) * self.epoch_len + batch_idx)
+                self.writer.set_step(
+                    (epoch - 1) * self.epoch_len + batch_idx + 1, epoch=epoch
+                )
                 self.logger.debug(
                     "Train Epoch: {} {} Loss: {:.6f}".format(
                         epoch, self._progress(batch_idx), batch["loss"].item()
@@ -248,6 +250,8 @@ class BaseTrainer:
                 break
 
         logs = last_train_metrics
+
+        self.writer.set_step(epoch * self.epoch_len, epoch=epoch)
 
         # Run val/test
         for part, dataloader in self.evaluation_dataloaders.items():
@@ -280,8 +284,7 @@ class BaseTrainer:
                     batch,
                     metrics=self.evaluation_metrics,
                 )
-            # self.writer.set_step(epoch * self.epoch_len, part)
-            self.writer.set_step(epoch, part)
+            self.writer.set_step(epoch * self.epoch_len, part, epoch=epoch)
             self._log_scalars(self.evaluation_metrics)
             self._log_batch(
                 batch_idx, batch, part

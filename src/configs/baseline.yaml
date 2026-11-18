@@ -1,7 +1,7 @@
 defaults:
   - model: sepformer
   - writer: cometml
-  - metrics: metrics
+  - metrics: sisnri
   - datasets: avss_dataset
   - dataloader: example
   - transforms: example
