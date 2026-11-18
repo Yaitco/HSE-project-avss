@@ -171,7 +171,10 @@ class BaseTrainer:
             result = self._train_epoch(epoch)
             
             if self.lr_scheduler is not None:
-                self.lr_scheduler.step(result["val_SI-SNRi"])
+                if isinstance(self.lr_scheduler, torch.optim.lr_scheduler.ReduceLROnPlateau):
+                    self.lr_scheduler.step(result["val_SI-SNRi"])
+                else:
+                    self.lr_scheduler.step()
 
             # save logged information into logs dict
             logs = {"epoch": epoch}

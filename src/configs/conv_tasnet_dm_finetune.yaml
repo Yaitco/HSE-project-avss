@@ -1,0 +1,18 @@
+# New optimization stage initialized from the best dynamic-mixing checkpoint.
+defaults:
+  - conv_tasnet
+  - override lr_scheduler: cosine
+  - _self_
+
+optimizer:
+  lr: 1e-4
+
+trainer:
+  from_pretrained: saved/conv_tasnet_dm_2m_sisnri_run2/model_best.pth
+  resume_from: null
+  n_epochs: 20
+  epoch_len: 1250
+  early_stop: 0
+
+writer:
+  run_name: conv_tasnet_dm_finetune_cosine_20ep_lr1e4

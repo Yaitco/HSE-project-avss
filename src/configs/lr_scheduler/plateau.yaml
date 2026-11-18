@@ -1,0 +1,7 @@
+_target_: torch.optim.lr_scheduler.ReduceLROnPlateau
+mode: max
+factor: 0.5
+patience: 5
+threshold: 0.02
+threshold_mode: abs
+min_lr: 1e-6
