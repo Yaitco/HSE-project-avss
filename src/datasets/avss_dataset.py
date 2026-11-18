@@ -9,7 +9,7 @@ from torch.utils.data import Dataset
 from src.utils.io_utils import ROOT_PATH
 
 class AvssDataset(Dataset):
-    def __init__(self, split, mouths, data_dir=None):
+    def __init__(self, split, mouths, data_dir=None, transforms=None):
         assert split in ['train', 'test', 'val']
 
         if data_dir is None:
@@ -21,6 +21,7 @@ class AvssDataset(Dataset):
         self.data_dir = data_dir
 
         self.mouths = mouths
+        self.transforms = transforms
 
         data = []
         audio_dir = Path(data_dir) / "audio" / split
@@ -77,12 +78,11 @@ class AvssDataset(Dataset):
         wf2, sr2 = self._read_audio(data['s2_path'])
 
         assert sample_rate == sr1 == sr2
-        
-        wf = torch.stack([wf1, wf2])
 
         item = {
             'mixture': wf_mix,
-            'sources': wf,
+            's1': wf1,
+            's2': wf2,
             'filename': data['mix_path'].name,
             'sample_rate': sample_rate,
         }
@@ -93,4 +93,6 @@ class AvssDataset(Dataset):
             item['mouths1'] = mouths1
             item['mouths2'] = mouths2
 
+        if self.transforms is not None:
+            item = self.transforms(item)
         return item

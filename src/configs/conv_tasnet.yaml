@@ -3,51 +3,29 @@ defaults:
   - model: conv_tasnet
   - writer: cometml
   - dataloader: example
+  - metrics: sisnri
+  - transforms: audio_samples
+  - samplers: dynamic_mixing
   - _self_
 
 # null selects AvssDataset's default directory; override with an absolute path.
 data_dir: null
 datasets:
   train:
-    _target_: src.datasets.avss_dataset.AvssDataset
+    _target_: src.datasets.dm_dataset.DynamicMixingDataset
     split: train
     mouths: false
     data_dir: ${data_dir}
+    transforms: ${transforms.sample_transforms.train}
   val:
     _target_: src.datasets.avss_dataset.AvssDataset
     split: val
     mouths: false
     data_dir: ${data_dir}
+    transforms: ${transforms.sample_transforms.inference}
 
 dataloader:
   batch_size: 16
-
-transforms:
-  instance_transforms:
-    train: null
-    inference: null
-  batch_transforms:
-    train: null
-    inference: null
-
-# Lightweight training validation; evaluate PESQ/STOI/SDRi separately.
-metrics:
-  train: []
-  inference:
-    - _target_: src.metrics.SISNRi
-      name: SI-SNRi
-      eps: 1e-8
-
-    - _target_: src.metrics.PESQ
-      name: PESQ
-      sample_rate: 16000
-
-    - _target_: src.metrics.STOI
-      name: STOI
-      sample_rate: 16000
-
-    - _target_: src.metrics.SDRi
-      name: SDRi
 
 optimizer:
   _target_: torch.optim.Adam

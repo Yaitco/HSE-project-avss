@@ -60,12 +60,13 @@ class WandBWriter:
             logger.warning("For use wandb install it via \n\t pip install wandb")
 
         self.step = 0
+        self.epoch = 0
         # the mode is usually equal to the current partition name
         # used to separate Partition1 and Partition2 metrics
         self.mode = ""
         self.timer = datetime.now()
 
-    def set_step(self, step, mode="train"):
+    def set_step(self, step, mode="train", epoch=None):
         """
         Define current step and mode for the tracker.
 
@@ -75,11 +76,18 @@ class WandBWriter:
         Args:
             step (int): current step.
             mode (str): current mode (partition name).
+            epoch (int | None): current epoch; None keeps the previous value.
         """
+        previous_mode, previous_epoch = self.mode, self.epoch
         self.mode = mode
+        if epoch is not None:
+            self.epoch = epoch
         previous_step = self.step
         self.step = step
-        if step == 0:
+        if (
+            mode != "train" or previous_mode != "train"
+            or self.epoch != previous_epoch or step <= previous_step
+        ):
             self.timer = datetime.now()
         else:
             duration = datetime.now() - self.timer
@@ -125,6 +133,7 @@ class WandBWriter:
         self.wandb.log(
             {
                 self._object_name(scalar_name): scalar,
+                "epoch": self.epoch,
             },
             step=self.step,
         )
@@ -140,7 +149,7 @@ class WandBWriter:
             {
                 self._object_name(scalar_name): scalar
                 for scalar_name, scalar in scalars.items()
-            },
+            } | {"epoch": self.epoch},
             step=self.step,
         )
 

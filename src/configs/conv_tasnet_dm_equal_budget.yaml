@@ -1,0 +1,16 @@
+# Match the completed static-data run: 100 * 1,250 batches * 16 = 2,000,000
+# training examples. DynamicMixingSampler is renewed as the loader repeats.
+defaults:
+  - conv_tasnet
+  - _self_
+
+trainer:
+  n_epochs: 100
+  epoch_len: 1250
+  early_stop: 0
+
+dataloader:
+  batch_size: 16
+
+writer:
+  run_name: conv_tasnet_dm_2m_amp_compile_b16_seed42
