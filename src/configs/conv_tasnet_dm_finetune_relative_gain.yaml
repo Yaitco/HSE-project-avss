@@ -1,0 +1,15 @@
+# Same initialization and optimization budget as the no-augmentation fine-tune.
+defaults:
+  - conv_tasnet_dm_finetune
+  - _self_
+
+transforms:
+  source_augmentations:
+    _target_: torch.nn.Sequential
+    _args_:
+      - _target_: src.transforms.audio_augs.relative_gain.RelativeGain
+        max_shift_db: 5.0
+        p: 0.5
+
+writer:
+  run_name: conv_tasnet_dm_finetune_cosine_relative_gain_20ep

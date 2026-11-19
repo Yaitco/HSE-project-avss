@@ -1,4 +1,7 @@
+from pathlib import Path
+
 import torch
+import soundfile as sf
 from tqdm.auto import tqdm
 
 from src.metrics.tracker import MetricTracker
@@ -129,27 +132,18 @@ class Inferencer(BaseTrainer):
 
         # Some saving logic. This is an example
         # Use if you need to save predictions on disk
+        if self.save_path is not None:
+            batch_size = batch["mixture"].shape[0]
 
-        batch_size = batch["logits"].shape[0]
-        current_id = batch_idx * batch_size
+            for i in range(batch_size):
+                # clone because of
+                # https://github.com/pytorch/pytorch/issues/1995
+                output_id = Path(batch["filename"][i]).with_suffix(".wav").name
 
-        for i in range(batch_size):
-            # clone because of
-            # https://github.com/pytorch/pytorch/issues/1995
-            logits = batch["logits"][i].clone()
-            label = batch["labels"][i].clone()
-            pred_label = logits.argmax(dim=-1)
-
-            output_id = current_id + i
-
-            output = {
-                "pred_label": pred_label,
-                "label": label,
-            }
-
-            if self.save_path is not None:
-                # you can use safetensors or other lib here
-                torch.save(output, self.save_path / part / f"output_{output_id}.pth")
+                length = int(batch["lengths"][i])
+                predicted_sources = batch["predicted_sources"][i, :, :length].detach().cpu().numpy()
+                sf.write(self.save_path / part / 's1' / output_id, predicted_sources[0], samplerate=batch['sample_rate'], subtype="FLOAT")
+                sf.write(self.save_path / part / 's2' / output_id, predicted_sources[1], samplerate=batch['sample_rate'], subtype="FLOAT")
 
         return batch
 
@@ -166,12 +160,14 @@ class Inferencer(BaseTrainer):
 
         self.is_train = False
         self.model.eval()
-
-        self.evaluation_metrics.reset()
+        if self.evaluation_metrics:
+            self.evaluation_metrics.reset()
 
         # create Save dir
         if self.save_path is not None:
             (self.save_path / part).mkdir(exist_ok=True, parents=True)
+            (self.save_path / part / "s1").mkdir(exist_ok=True, parents=True)
+            (self.save_path / part / "s2").mkdir(exist_ok=True, parents=True)
 
         with torch.no_grad():
             for batch_idx, batch in tqdm(
@@ -185,5 +181,6 @@ class Inferencer(BaseTrainer):
                     part=part,
                     metrics=self.evaluation_metrics,
                 )
-
-        return self.evaluation_metrics.result()
+        if self.evaluation_metrics:
+            return self.evaluation_metrics.result()
+        return {}

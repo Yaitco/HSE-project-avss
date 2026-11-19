@@ -1,0 +1,6 @@
+synthetic_val:
+  _target_: src.datasets.avss_dataset.AvssDataset
+  split: synthetic_val
+  mouths: false
+  transforms:
+    _target_: src.transforms.PackSources

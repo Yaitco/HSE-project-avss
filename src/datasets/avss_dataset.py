@@ -10,7 +10,7 @@ from src.utils.io_utils import ROOT_PATH
 
 class AvssDataset(Dataset):
     def __init__(self, split, mouths, data_dir=None, transforms=None):
-        assert split in ['train', 'test', 'val']
+        assert split in ['train', 'test', 'val', 'synthetic_val']
 
         if data_dir is None:
             data_dir = ROOT_PATH / "data" / "datasets" / "dla_dataset"
@@ -25,6 +25,8 @@ class AvssDataset(Dataset):
 
         data = []
         audio_dir = Path(data_dir) / "audio" / split
+        assert audio_dir.exists()
+        
         mix_dir = audio_dir / "mix"
         mouths_dir = Path(data_dir) / "mouths"
         

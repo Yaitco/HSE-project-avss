@@ -5,6 +5,7 @@ defaults:
   - metrics: sisnri
   - transforms: audio_samples
   - samplers: dynamic_mixing
+  - lr_scheduler: plateau_sepformer
   - _self_
 
 # null selects AvssDataset's default directory; override with an absolute path.
@@ -35,15 +36,6 @@ loss_function:
   _target_: src.loss.PITSISNRi
   eps: 1e-8
   max_si_snr: null
-lr_scheduler:
-  _target_: torch.optim.lr_scheduler.ReduceLROnPlateau
-  mode: max
-  factor: 0.5
-  patience: 2
-  threshold: 0.0
-  threshold_mode: abs
-  min_lr: 0.0
-
 writer:
   project_name: avss
   run_name: sepformer_fp16_compile_b4_seed42
