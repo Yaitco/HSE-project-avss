@@ -37,4 +37,10 @@ def collate_fn(dataset_items: list[dict]):
         'sample_rate': sample_rate,
     }
 
+    if "mouths1" in dataset_items[0]:
+        for name in ["mouths1", "mouths2"]:
+            result_batch[name] = torch.stack(
+                [item[name] for item in dataset_items]
+            )
+
     return result_batch

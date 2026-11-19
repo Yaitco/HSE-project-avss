@@ -1,4 +1,5 @@
 from src.metrics.tracker import MetricTracker
+from src.metrics.separation_metric import calculate_metrics
 from src.trainer.base_trainer import BaseTrainer
 
 import torch
@@ -66,8 +67,8 @@ class Trainer(BaseTrainer):
         for loss_name in self.config.writer.loss_names:
             metrics.update(loss_name, batch[loss_name].item(), n=batch["mixture"].size(0))
 
-        for met in metric_funcs:
-            metrics.update(met.name, met(**batch), n=batch["mixture"].size(0))
+        for name, value in calculate_metrics(metric_funcs, batch).items():
+            metrics.update(name, value, n=batch["mixture"].size(0))
         return batch
 
     def _log_batch(self, batch_idx, batch, mode="train"):

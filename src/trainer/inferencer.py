@@ -2,6 +2,7 @@ import torch
 from tqdm.auto import tqdm
 
 from src.metrics.tracker import MetricTracker
+from src.metrics.separation_metric import calculate_metrics
 from src.trainer.base_trainer import BaseTrainer
 
 
@@ -123,8 +124,8 @@ class Inferencer(BaseTrainer):
         batch.update(outputs)
 
         if metrics is not None:
-            for met in self.metrics["inference"]:
-                metrics.update(met.name, met(**batch))
+            for name, value in calculate_metrics(self.metrics["inference"], batch).items():
+                metrics.update(name, value, n=batch["mixture"].size(0))
 
         # Some saving logic. This is an example
         # Use if you need to save predictions on disk
