@@ -1,0 +1,77 @@
+defaults:
+  - model: ctcnet
+  - writer: cometml
+  - dataloader: example
+  - metrics: sisnri
+  - lr_scheduler: plateau
+  - _self_
+
+data_dir: null
+
+metrics:
+  inference:
+    - _target_: src.metrics.SISNRi
+      name: SI-SNRi
+      eps: 1e-8
+    - _target_: src.metrics.si_snri.OrderedSISNRi
+      name: SI-SNRi_ordered
+      eps: 1e-8
+
+transforms:
+  av_sample:
+    _target_: torch.nn.Sequential
+    _args_:
+      - _target_: src.transforms.preprocess_mouths.PreprocessMouths
+      - _target_: src.transforms.packsources.PackSources
+  batch_transforms:
+    train: null
+    inference: null
+
+datasets:
+  train:
+    _target_: src.datasets.avss_dataset.AvssDataset
+    split: train
+    mouths: true
+    data_dir: ${data_dir}
+    transforms: ${transforms.av_sample}
+  val:
+    _target_: src.datasets.avss_dataset.AvssDataset
+    split: val
+    max_examples: 500  # null for full validation
+    mouths: true
+    data_dir: ${data_dir}
+    transforms: ${transforms.av_sample}
+
+dataloader:
+  batch_size: 2
+
+optimizer:
+  _target_: torch.optim.Adam
+  lr: 1e-3
+loss_function:
+  _target_: src.loss.OrderedSISNR
+  eps: 1e-8
+writer:
+  project_name: avss
+  run_name: ctcnet
+
+trainer:
+  log_step: 50
+  n_epochs: 100
+  epoch_len: null
+  device_tensors: [mixture, sources, mouths1, mouths2]
+  device: cuda
+  seed: 42
+  resume_from: null
+  override: false
+  save_dir: saved
+  save_period: 5
+  monitor: max val_SI-SNRi
+  early_stop: 20
+  max_grad_norm: 5.0
+  skip_oom: false
+  # Schedulers step once per epoch; Plateau receives validation SI-SNRi.
+  amp: false
+  compile: false
+  compile_mode: default
+  val_audio_samples: 3
