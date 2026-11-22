@@ -169,9 +169,11 @@ class BaseTrainer:
         for epoch in range(self.start_epoch, self.epochs + 1):
             self._last_epoch = epoch
             result = self._train_epoch(epoch)
-            
+
             if self.lr_scheduler is not None:
-                if isinstance(self.lr_scheduler, torch.optim.lr_scheduler.ReduceLROnPlateau):
+                if isinstance(
+                    self.lr_scheduler, torch.optim.lr_scheduler.ReduceLROnPlateau
+                ):
                     self.lr_scheduler.step(result["val_SI-SNRi"])
                 else:
                     self.lr_scheduler.step()
@@ -278,6 +280,11 @@ class BaseTrainer:
         self.model.eval()
         self.evaluation_metrics.reset()
         with torch.no_grad():
+            self.writer.set_step(epoch * self.epoch_len, part, epoch=epoch)
+            remaining = (
+                self.cfg_trainer.get("val_audio_samples", 0) if part == "val" else 0
+            )
+
             for batch_idx, batch in tqdm(
                 enumerate(dataloader),
                 desc=part,
@@ -287,13 +294,32 @@ class BaseTrainer:
                     batch,
                     metrics=self.evaluation_metrics,
                 )
-            self.writer.set_step(epoch * self.epoch_len, part, epoch=epoch)
+                if remaining > 0:
+                    count = min(remaining, batch["mixture"].shape[0])
+                    self._log_validation_audio(batch, count, epoch)
+                    remaining -= count
             self._log_scalars(self.evaluation_metrics)
             self._log_batch(
                 batch_idx, batch, part
             )  # log only the last batch during inference
 
         return self.evaluation_metrics.result()
+
+    def _log_validation_audio(self, batch, count, epoch):
+        for i in range(0, count):
+            tracks = {
+                "mix": batch["mixture"][i],
+                "ref_s1": batch["sources"][i, 0],
+                "ref_s2": batch["sources"][i, 1],
+                "pred_s1": batch["predicted_sources"][i, 0],
+                "pred_s2": batch["predicted_sources"][i, 1],
+            }
+            length = int(batch["lengths"][i])
+            for track_name, waveform in tracks.items():
+                name = f"{batch['filename'][i]}_{track_name}"
+                self.writer.add_audio(
+                    name, waveform[:length].float(), sample_rate=batch["sample_rate"]
+                )
 
     def _monitor_performance(self, logs, not_improved_count):
         """
@@ -514,7 +540,7 @@ class BaseTrainer:
         """
         resume_path = str(resume_path)
         self.logger.info(f"Loading checkpoint: {resume_path} ...")
-        checkpoint = torch.load(resume_path, weights_only=False, map_location='cpu')
+        checkpoint = torch.load(resume_path, weights_only=False, map_location="cpu")
         self.start_epoch = checkpoint["epoch"] + 1
         self.mnt_best = checkpoint["monitor_best"]
 

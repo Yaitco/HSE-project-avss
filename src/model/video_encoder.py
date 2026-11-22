@@ -42,7 +42,7 @@ class VideoEncoder(nn.Module):
         if self.freeze:
             self.extractor.eval()
         return self
-            
+
     def forward(self, mouths: torch.Tensor, lengths=None):
         """Extract [B, F, 512] and transpose to [B, 512, F].
 
@@ -65,3 +65,29 @@ class VideoEncoder(nn.Module):
 
         out = out.transpose(1, 2)
         return out
+
+
+def build_video_encoder(checkpoint_path):
+    from data.lipreading.lipreading.model import Lipreading
+
+    lipreader = Lipreading(
+        modality="video",
+        hidden_dim=256,
+        backbone_type="resnet",
+        num_classes=500,
+        relu_type="swish",
+        tcn_options=dict(
+            num_layers=4, kernel_size=[3, 5, 7], dropout=0.2, dwpw=False, width_mult=1
+        ),
+        densetcn_options={},
+        width_mult=1.0,
+        use_boundary=False,
+        extract_feats=True,
+    )
+    lipreader.load_state_dict(
+        torch.load(checkpoint_path, map_location="cpu", weights_only=True)[
+            "model_state_dict"
+        ]
+    )
+
+    return VideoEncoder(lipreader, freeze=True)

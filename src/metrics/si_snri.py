@@ -9,3 +9,8 @@ class SISNRi(SeparationMetric):
 
     def score_batch(self, prepared):
         return prepared["improvement"].mean().item()
+
+
+class OrderedSISNRi(SISNRi):
+    def score_batch(self, prepared):
+        return prepared["ordered_improvement"].mean().item()
