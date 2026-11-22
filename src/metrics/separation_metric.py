@@ -1,15 +1,14 @@
+import multiprocessing
 from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
 from itertools import permutations
-import multiprocessing
 
 import numpy as np
 import torch
-
-from src.metrics.base_metric import BaseMetric
-
 from pesq import pesq
 from pystoi import stoi
+
+from src.metrics.base_metric import BaseMetric
 
 
 def masked_si_snr(s_hat, s, mask, lengths, eps):
@@ -17,9 +16,13 @@ def masked_si_snr(s_hat, s, mask, lengths, eps):
     s = torch.where(mask, s, 0.0)
     s_hat = torch.where(mask, s_hat - s_hat.sum(-1, keepdim=True) / lengths, 0.0)
     s = torch.where(mask, s - s.sum(-1, keepdim=True) / lengths, 0.0)
-    s_target = (s_hat * s).sum(-1, keepdim=True) / (s.square().sum(-1, keepdim=True) + eps) * s
+    s_target = (
+        (s_hat * s).sum(-1, keepdim=True) / (s.square().sum(-1, keepdim=True) + eps) * s
+    )
     error = s_hat - s_target
-    return 10 * torch.log10((s_target.square().sum(-1) + eps) / (error.square().sum(-1) + eps))
+    return 10 * torch.log10(
+        (s_target.square().sum(-1) + eps) / (error.square().sum(-1) + eps)
+    )
 
 
 @torch.no_grad()
@@ -40,13 +43,16 @@ def prepare_sources(predicted_sources, sources, mixture, lengths, eps=1e-8, **ba
     best_scores, best_indices = torch.stack(scores, dim=1).max(dim=1)
     best_orders = orders[best_indices].unsqueeze(-1).expand_as(s)
     ordered_sources = torch.gather(s, 1, best_orders)
-    mixture_scores = masked_si_snr(x.unsqueeze(1), s, mask, valid_lengths, eps).mean(dim=1)
+    mixture_scores = masked_si_snr(x.unsqueeze(1), s, mask, valid_lengths, eps).mean(
+        dim=1
+    )
     return {
         "predictions": s_hat,
         "targets": ordered_sources,
         "mixture": x,
         "lengths": lengths.cpu(),
         "improvement": best_scores - mixture_scores,
+        "ordered_improvement": scores[0] - mixture_scores,
     }
 
 
