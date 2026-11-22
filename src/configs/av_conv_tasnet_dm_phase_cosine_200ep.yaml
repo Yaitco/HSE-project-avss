@@ -1,0 +1,28 @@
+# Match the latest audio-only run, with frozen video features and AV fusion.
+defaults:
+  - conv_tasnet_dm_phase_cosine_200ep
+  - override model: av_conv_tasnet
+  - override transforms: av_samples
+  - _self_
+
+model:
+  video_encoder:
+    freeze: true
+
+datasets:
+  train:
+    mouths: true
+  val:
+    mouths: true
+
+loss_function:
+  pit: false # output i corresponds to mouths_i and source i.
+
+trainer:
+  device_tensors: [mixture, sources, mouths1, mouths2]
+  performance_inputs:
+    mouths1: [1, 1, 50, 88, 88]
+    mouths2: [1, 1, 50, 88, 88]
+
+writer:
+  run_name: av_conv_tasnet_dm_cosine_phase180_p05_200ep_b16_frozen_video_seed42

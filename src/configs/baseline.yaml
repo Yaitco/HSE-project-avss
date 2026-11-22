@@ -19,6 +19,7 @@ lr_scheduler:
   min_lr: 1e-6
 loss_function:
   _target_: src.loss.PITSISNRi
+  pit: true
 trainer:
   log_step: 50
   n_epochs: 100

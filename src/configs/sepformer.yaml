@@ -34,6 +34,7 @@ optimizer:
   weight_decay: 0.0
 loss_function:
   _target_: src.loss.PITSISNRi
+  pit: true
   eps: 1e-8
   max_si_snr: null
 writer:

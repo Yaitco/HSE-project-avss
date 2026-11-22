@@ -14,6 +14,9 @@ datasets:
 dataloader:
   batch_size: 2
 
+loss_function:
+  pit: false # output i must correspond to mouths_i and source i.
+
 trainer:
   epoch_len: 10000 # 20,000 dynamic mixtures per logical epoch at batch 2.
   device_tensors: [mixture, sources, mouths1, mouths2]

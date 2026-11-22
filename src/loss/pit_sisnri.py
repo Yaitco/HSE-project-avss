@@ -10,7 +10,7 @@ class PITSISNRi(nn.Module):
         eps (float): Small constant for numerical stability.
         max_si_snr (float | None): Upper limit for SI-SNR in dB.
             None disables clipping.
-        use_pit (bool): If True, choose the best source permutation.
+        pit (bool): If True, choose the best source permutation.
             If False, match predictions and targets by source index.
     """
 
