@@ -1,0 +1,18 @@
+defaults:
+  - conv_tasnet_dm_resume_cosine_100ep
+  - _self_
+
+transforms:
+  source_augmentations:
+    _args_:
+      - _target_: src.transforms.audio_augs.pitch_shift.PitchShift
+        sample_rate: 16000
+        n_steps: 3.0
+        formant_range: [1.0, 1.0]
+        p: 0.5
+      - _target_: src.transforms.audio_augs.phase_shift.PhaseShift
+        phase_range: [-180.0, 180.0]
+        p: 0.5
+
+writer:
+  run_name: conv_tasnet_dm_resume100_cosine100_pitch3_phase180_p05_seed42

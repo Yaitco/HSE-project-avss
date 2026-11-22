@@ -104,6 +104,9 @@ class Trainer(BaseTrainer):
 
         device = next(self.model.parameters()).device
         mixture = torch.randn(1, 32000, device=device)
+        model_inputs = {"mixture": mixture}
+        for name, shape in self.config.trainer.get("performance_inputs", {}).items():
+            model_inputs[name] = torch.randn(*shape, device=device)
         was_training = self.model.training
         self.model.eval()
 
@@ -112,14 +115,14 @@ class Trainer(BaseTrainer):
 
         with torch.no_grad(), sdpa_kernel(SDPBackend.MATH):
             with FlopCounterMode(display=False) as counter:
-                self.model(mixture=mixture)
+                self.model(**model_inputs)
 
         flops = counter.get_total_flops()
         torch.backends.mha.set_fastpath_enabled(fastpath)
 
         with torch.inference_mode(), torch.autocast(device_type="cuda", dtype=torch.float16, enabled=self.use_amp):
             for _ in range(5):
-                self.model(mixture=mixture)
+                self.model(**model_inputs)
 
             torch.cuda.synchronize(device)
 
@@ -127,7 +130,7 @@ class Trainer(BaseTrainer):
             start = perf_counter()
 
             for _ in range(10):
-                self.model(mixture=mixture)
+                self.model(**model_inputs)
                 torch.cuda.synchronize(device)
 
             inference_time_ms = (perf_counter() - start) * 1000 / 10

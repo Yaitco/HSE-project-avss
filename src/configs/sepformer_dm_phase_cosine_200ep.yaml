@@ -1,0 +1,31 @@
+# Train from scratch with 20,000 dynamic mixtures per logical epoch.
+defaults:
+  - sepformer
+  - override lr_scheduler: cosine
+  - _self_
+
+optimizer:
+  lr: 1.5e-4
+
+lr_scheduler:
+  T_max: 200
+  eta_min: 1e-6
+
+trainer:
+  n_epochs: 200
+  epoch_len: 5000
+  early_stop: 0
+  resume_from: null
+  from_pretrained: null
+
+transforms:
+  source_augmentations:
+    _args_:
+      - _target_: src.transforms.audio_augs.phase_shift.PhaseShift
+        p: 0.5
+        phase_range: [-180.0, 180.0]
+  mixture_augmentations:
+    _args_: []
+
+writer:
+  run_name: sepformer_dm_cosine_phase180_p05_200ep_b4_seed42

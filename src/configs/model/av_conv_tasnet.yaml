@@ -1,0 +1,13 @@
+defaults:
+  - conv_tasnet
+  - _self_
+
+_target_: src.model.AVConvTasNet
+video_channels: 512
+video_projection_channels: 64
+video_encoder:
+  _target_: src.model.lipreading_loader.build_video_encoder
+  repo_dir: saved/lipreading-extractor
+  config_path: configs/lrw_resnet18_mstcn.json
+  checkpoint_path: models/resnet18_mstcn_video.pth.tar
+  freeze: true

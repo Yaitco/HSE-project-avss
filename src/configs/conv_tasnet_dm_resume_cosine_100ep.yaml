@@ -1,0 +1,25 @@
+# Restore epoch 100 and Adam state into a new experiment.
+# Adam starts at the checkpoint LR (2.5e-4), not optimizer.lr from the config.
+defaults:
+  - conv_tasnet_dm_equal_budget
+  - override lr_scheduler: cosine
+  - _self_
+
+lr_scheduler:
+  T_max: 100
+  eta_min: 1e-5
+
+trainer:
+  resume_from: ../conv_tasnet_dm_2m_sisnri_run2/checkpoint-epoch100.pth
+  from_pretrained: null
+  n_epochs: 200
+  early_stop: 0
+
+transforms:
+  source_augmentations:
+    _args_: []
+  mixture_augmentations:
+    _args_: []
+
+writer:
+  run_name: conv_tasnet_dm_resume100_cosine100_noaug_seed42

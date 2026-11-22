@@ -1,0 +1,6 @@
+polarity_val:
+  _target_: src.datasets.avss_dataset.AvssDataset
+  split: polarity_val
+  mouths: false
+  transforms:
+    _target_: src.transforms.PackSources

@@ -1,0 +1,12 @@
+defaults:
+  - conv_tasnet_dm_resume_cosine_100ep
+  - _self_
+
+transforms:
+  source_augmentations:
+    _args_:
+      - _target_: src.transforms.audio_augs.polarity_inversion.PolarityInversion
+        p: 0.5
+
+writer:
+  run_name: conv_tasnet_dm_resume100_cosine100_polarity_p05_seed42

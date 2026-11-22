@@ -1,0 +1,14 @@
+defaults:
+  - conv_tasnet_dm_resume_cosine_100ep
+  - _self_
+
+transforms:
+  source_augmentations:
+    _args_:
+      - _target_: src.transforms.audio_augs.phase_shift.PhaseShift
+        p: 0.5
+        # The transform uses degrees; this is Uniform(-pi, pi) in radians.
+        phase_range: [-180.0, 180.0]
+
+writer:
+  run_name: conv_tasnet_dm_resume100_cosine100_phase180_p05_seed42

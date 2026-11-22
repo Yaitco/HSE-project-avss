@@ -1,0 +1,27 @@
+# Initial AV pipeline: frozen pretrained video encoder, no audio augmentations.
+defaults:
+  - conv_tasnet
+  - override model: av_conv_tasnet
+  - override transforms: av_samples
+  - _self_
+
+datasets:
+  train:
+    mouths: true
+  val:
+    mouths: true
+
+dataloader:
+  batch_size: 2
+
+trainer:
+  epoch_len: 10000 # 20,000 dynamic mixtures per logical epoch at batch 2.
+  device_tensors: [mixture, sources, mouths1, mouths2]
+  compile: false
+  # Extra model inputs for batch-1 performance measurements before training.
+  performance_inputs:
+    mouths1: [1, 1, 50, 88, 88]
+    mouths2: [1, 1, 50, 88, 88]
+
+writer:
+  run_name: av_conv_tasnet_dm_b2_frozen_video_seed42
