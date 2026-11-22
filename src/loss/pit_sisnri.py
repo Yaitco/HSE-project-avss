@@ -3,10 +3,22 @@ import torch
 from torch import nn
 
 class PITSISNRi(nn.Module):
-    def __init__(self, eps: float = 1e-8, max_si_snr = None) -> None:
+    """
+    Calculate negative SI-SNR loss with optional PIT.
+
+    Args:
+        eps (float): Small constant for numerical stability.
+        max_si_snr (float | None): Upper limit for SI-SNR in dB.
+            None disables clipping.
+        use_pit (bool): If True, choose the best source permutation.
+            If False, match predictions and targets by source index.
+    """
+
+    def __init__(self, eps: float = 1e-8, max_si_snr = None, pit=False) -> None:
         super().__init__()
         self.eps = eps
         self.max_si_snr = max_si_snr
+        self.pit = pit
 
     def si_snr(self, s_hat: torch.Tensor, s: torch.Tensor) -> torch.Tensor:
         s_hat = s_hat.float()
@@ -22,6 +34,13 @@ class PITSISNRi(nn.Module):
     def forward(self, predicted_sources: torch.Tensor, sources: torch.Tensor, **batch) -> dict[str, torch.Tensor]:
         s_hat = predicted_sources
         s = sources.to(device=s_hat.device)
+
+        if not self.pit:
+            score = self.si_snr(s_hat, s)
+            if self.max_si_snr is not None:
+                score = score.clamp(max=self.max_si_snr)
+
+            return {"loss": -score.mean()}
 
         scores = []
 
