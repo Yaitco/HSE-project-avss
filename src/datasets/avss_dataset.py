@@ -10,7 +10,7 @@ from src.utils.io_utils import ROOT_PATH
 
 class AvssDataset(Dataset):
     def __init__(self, split, mouths, data_dir=None, transforms=None):
-        assert split in ['train', 'test', 'val', 'synthetic_val']
+        assert split in ['train', 'test', 'val', 'synthetic_val', 'polarity_val']
 
         if data_dir is None:
             data_dir = ROOT_PATH / "data" / "datasets" / "dla_dataset"

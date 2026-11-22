@@ -43,10 +43,10 @@ class PitchShift(nn.Module):
         return torch.tensor(shifted.values[0].copy(), dtype=audio.dtype)
 
     def forward(self, sample: dict) -> dict:
-        if self.p < torch.rand(1):
-            return sample
-
         for speaker in ("s1", "s2"):
+            if self.p < torch.rand(1):
+                continue
+            
             steps = random.uniform(-self.n_steps, self.n_steps)
             formant_ratio = random.uniform(*self.formant_range)
 
