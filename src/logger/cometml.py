@@ -20,6 +20,7 @@ class CometMLWriter:
         run_id=None,
         run_name=None,
         mode="online",
+        resume_experiment=False,
         **kwargs,
     ):
         """
@@ -36,6 +37,7 @@ class CometMLWriter:
                 is given.
             mode (str): if online, log data to the remote server. If
                 offline, log locally.
+            resume_experiment (bool): reuse an existing Comet experiment key.
         """
         try:
             import comet_ml
@@ -44,11 +46,7 @@ class CometMLWriter:
 
             self.run_id = run_id
 
-            resume = False
-            if project_config["trainer"].get("resume_from") is not None:
-                resume = True
-
-            if resume:
+            if resume_experiment:
                 if mode == "offline":
                     exp_class = comet_ml.ExistingOfflineExperiment
                 else:

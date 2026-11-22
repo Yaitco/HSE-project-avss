@@ -1,6 +1,7 @@
 from abc import abstractmethod
 
 import torch
+from hydra.utils import instantiate
 from numpy import inf
 from torch.nn.utils import clip_grad_norm_
 from tqdm.auto import tqdm
@@ -516,7 +517,8 @@ class BaseTrainer:
         self.logger.info(f"Loading checkpoint: {resume_path} ...")
         checkpoint = torch.load(resume_path, weights_only=False, map_location='cpu')
         self.start_epoch = checkpoint["epoch"] + 1
-        self.mnt_best = checkpoint["monitor_best"]
+        if not self.config.trainer.get("reset_monitor_best", False):
+            self.mnt_best = checkpoint["monitor_best"]
 
         # load architecture params from checkpoint.
         if checkpoint["config"]["model"] != self.config["model"]:
@@ -527,18 +529,23 @@ class BaseTrainer:
         self.model.load_state_dict(checkpoint["state_dict"])
 
         # load optimizer state from checkpoint only when optimizer type is not changed.
-        if (
-            checkpoint["config"]["optimizer"] != self.config["optimizer"]
-            or checkpoint["config"]["lr_scheduler"] != self.config["lr_scheduler"]
-        ):
+        if checkpoint["config"]["optimizer"] != self.config["optimizer"]:
             self.logger.warning(
-                "Warning: Optimizer or lr_scheduler given in the config file is different "
+                "Warning: Optimizer given in the config file is different "
                 "from that of the checkpoint. Optimizer and scheduler parameters "
                 "are not resumed."
             )
         else:
             self.optimizer.load_state_dict(checkpoint["optimizer"])
-            self.lr_scheduler.load_state_dict(checkpoint["lr_scheduler"])
+            if checkpoint["config"]["lr_scheduler"] == self.config["lr_scheduler"]:
+                self.lr_scheduler.load_state_dict(checkpoint["lr_scheduler"])
+            else:
+                for group in self.optimizer.param_groups:
+                    group["initial_lr"] = group["lr"]
+                self.lr_scheduler = instantiate(
+                    self.config.lr_scheduler, optimizer=self.optimizer
+                )
+                self.logger.info("Starting a new scheduler from the restored optimizer LR")
             if self.use_amp and checkpoint.get("scaler"):
                 self.scaler.load_state_dict(checkpoint["scaler"])
 
