@@ -8,9 +8,9 @@ from src.model.v_tcn import VTCN
 class AudioEncoder(nn.Module):
     """Encode an audio waveform into latent features."""
 
-    def __init__(self, bias: bool, N: int = 256, L: int = 16):
+    def __init__(self, bias: bool, d_model: int = 256, encoder_kernel_size: int = 16):
         super().__init__()
-        self.conv1d = nn.Conv1d(1, N, kernel_size=L, stride=L // 2, bias=bias)
+        self.conv1d = nn.Conv1d(1, d_model, kernel_size=encoder_kernel_size, stride=encoder_kernel_size // 2, bias=bias)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.conv1d(x)
@@ -19,12 +19,12 @@ class AudioEncoder(nn.Module):
 class VisualEncoder(nn.Module):
     """Extracts lip movement features and processes them with V_TCN."""
 
-    def __init__(self, video_encoder: nn.Module, N: int = 256):
+    def __init__(self, video_encoder: nn.Module, d_model: int = 256):
         super().__init__()
 
         self.lip_embedding_extractor = video_encoder
-        self.V_TCN = VTCN(N)
-        self.N = N
+        self.V_TCN = VTCN(d_model)
+        self.d_model = d_model
 
     def forward(self, v: torch.Tensor) -> torch.Tensor:
         H_v = self.lip_embedding_extractor(v)
@@ -35,10 +35,10 @@ class VisualEncoder(nn.Module):
 class Chunk(nn.Module):
     """Splits audio features into chunks with 50% overlap."""
 
-    def __init__(self, C: int = 160):
+    def __init__(self, chunk_size: int = 160):
         super().__init__()
-        self.C = C
-        self.hop_size = C // 2
+        self.chunk_size = chunk_size
+        self.hop_size = chunk_size // 2
 
     def forward(self, H_x: torch.Tensor) -> torch.Tensor:
         remaining = H_x.size(-1) % self.hop_size
@@ -48,7 +48,7 @@ class Chunk(nn.Module):
             padding_right = self.hop_size - remaining
 
         H_x = F.pad(H_x, (self.hop_size, padding_right))
-        H_x_prime = H_x.unfold(2, self.C, self.hop_size)
+        H_x_prime = H_x.unfold(2, self.chunk_size, self.hop_size)
         H_x_prime = H_x_prime.permute(0, 1, 3, 2)
 
         return H_x_prime
@@ -57,44 +57,45 @@ class Chunk(nn.Module):
 class PositionalEncoding2D(nn.Module):
     """Apply 2D positional encoding to audio chunks and generate video positional embeddings."""
 
-    def __init__(self, N: int = 256, C: int = 160):
+    def __init__(self, d_model: int = 256, chunk_size: int = 160):
         super().__init__()
-        self.N = N
-        self.C = C
+        self.d_model = d_model
+        self.chunk_size = chunk_size
 
     def forward(self, H_x_prime: torch.Tensor):
         I = H_x_prime.size(-1)
-        c = torch.arange(1, self.C + 1, device=H_x_prime.device)
-        c = c.view(1, 1, self.C, 1)
+        c = torch.arange(1, self.chunk_size + 1, device=H_x_prime.device)
+        c = c.view(1, 1, self.chunk_size, 1)
         i = torch.arange(1, I + 1, device=H_x_prime.device)
         i = i.view(1, 1, 1, I)
 
-        frequency = 10000 ** (torch.arange(0, self.N, 4, device=H_x_prime.device) / self.N)
+        frequency = 10000 ** (torch.arange(0, self.d_model, 4, device=H_x_prime.device) / self.d_model)
         frequency = frequency.view(1, -1, 1, 1)
 
         PE = torch.zeros_like(H_x_prime[:1])
-        part = self.N // 2
-        
+        part = self.d_model // 2
+
         PE[:, :part:2] = torch.sin(c / frequency)
         PE[:, 1:part:2] = torch.cos(c / frequency)
         PE[:, part::2] = torch.sin(i / frequency)
         PE[:, part + 1::2] = torch.cos(i / frequency)
 
-        PE_v = PE[:, :, self.C // 2 - 1, :]
+        PE_v = PE[:, :, self.chunk_size // 2 - 1, :]
         return H_x_prime + PE, PE_v
 
 class IntraTransformer(nn.Module):
     """Models dependencies within each audio chunk."""
 
-    def __init__(self, D_ff: int, dropout: float, bias: bool,
-                 N: int = 256, N_head: int = 8, N_intra: int = 8):
+    def __init__(self, d_ff: int, dropout: float, bias: bool,
+                 d_model: int = 256, num_heads: int = 8,
+                 num_intra_layers: int = 8):
         super().__init__()
         self.layers = nn.ModuleList([
             nn.TransformerEncoderLayer(
-                d_model=N, nhead=N_head, dim_feedforward=D_ff,
+                d_model=d_model, nhead=num_heads, dim_feedforward=d_ff,
                 dropout=dropout, activation="relu", batch_first=True,
                 norm_first=False, bias=bias
-            ) for _ in range(N_intra)])
+            ) for _ in range(num_intra_layers)])
 
     def forward(self, H_x_prime: torch.Tensor) -> torch.Tensor:
         B, N, C, I = H_x_prime.shape
@@ -112,19 +113,19 @@ class IntraTransformer(nn.Module):
 class CrossModalTransformer(nn.Module):
     """Fuses audio and visual features using cross-attention."""
 
-    def __init__(self, D_ff: int, dropout: float, bias: bool,
-                 N: int = 256, N_head: int = 8):
+    def __init__(self, d_ff: int, dropout: float, bias: bool,
+                 d_model: int = 256, num_heads: int = 8):
         super().__init__()
         self.attention = nn.MultiheadAttention(
-            N, N_head, dropout=dropout, bias=bias, batch_first=True
+            d_model, num_heads, dropout=dropout, bias=bias, batch_first=True
         )
         self.attention_dropout = nn.Dropout(dropout)
-        self.attention_norm = nn.LayerNorm(N, bias=bias)
+        self.attention_norm = nn.LayerNorm(d_model, bias=bias)
         self.feed_forward = nn.Sequential(
-            nn.Linear(N, D_ff, bias=bias), nn.ReLU(), nn.Dropout(dropout),
-            nn.Linear(D_ff, N, bias=bias), nn.Dropout(dropout)
+            nn.Linear(d_model, d_ff, bias=bias), nn.ReLU(), nn.Dropout(dropout),
+            nn.Linear(d_ff, d_model, bias=bias), nn.Dropout(dropout)
         )
-        self.feed_forward_norm = nn.LayerNorm(N, bias=bias)
+        self.feed_forward_norm = nn.LayerNorm(d_model, bias=bias)
 
     def forward(self, H_x_double_prime: torch.Tensor, H_v: torch.Tensor) -> torch.Tensor:
         B, N, C, I = H_x_double_prime.shape
@@ -137,7 +138,7 @@ class CrossModalTransformer(nn.Module):
         video = video.reshape(B * C, I, N)
 
         attention_out, _ = self.attention(video, audio, audio, need_weights=False)
-        
+
         H_f = audio + video + self.attention_dropout(attention_out)
         H_f = self.attention_norm(H_f)
         H_f = H_f + self.feed_forward(H_f)
@@ -151,15 +152,15 @@ class CrossModalTransformer(nn.Module):
 class InterTransformer(nn.Module):
     """Models dependencies across chunks."""
 
-    def __init__(self, D_ff: int, dropout: float, bias: bool,
-                 N: int = 256, N_head: int = 8, N_inter: int = 7):
+    def __init__(self, d_ff: int, dropout: float, bias: bool,
+                 d_model: int = 256, num_heads: int = 8, num_inter_layers: int = 7):
         super().__init__()
         self.layers = nn.ModuleList([
             nn.TransformerEncoderLayer(
-                d_model=N, nhead=N_head, dim_feedforward=D_ff,
+                d_model=d_model, nhead=num_heads, dim_feedforward=d_ff,
                 dropout=dropout, activation="relu", batch_first=True,
                 norm_first=False, bias=bias
-            ) for _ in range(N_inter)])
+            ) for _ in range(num_inter_layers)])
 
     def forward(self, H_f: torch.Tensor) -> torch.Tensor:
         B, N, C, I = H_f.shape
@@ -177,19 +178,19 @@ class InterTransformer(nn.Module):
 class Separator(nn.Module):
     """Estimates a target speaker mask from audio and visual features."""
 
-    def __init__(self, D_ff: int, dropout: float, bias: bool,
-                 N: int = 256, C: int = 160, N_head: int = 8,
-                 N_intra: int = 8, N_inter: int = 7):
+    def __init__(self, d_ff: int, dropout: float, bias: bool,
+                 d_model: int = 256, chunk_size: int = 160, num_heads: int = 8,
+                 num_intra_layers: int = 8, num_inter_layers: int = 7):
         super().__init__()
-        self.positional_encoding = PositionalEncoding2D(N, C)
+        self.positional_encoding = PositionalEncoding2D(d_model, chunk_size)
         self.intra_transformer = IntraTransformer(
-            D_ff, dropout, bias, N, N_head, N_intra
+            d_ff, dropout, bias, d_model, num_heads, num_intra_layers
         )
         self.cross_modal_transformer = CrossModalTransformer(
-            D_ff, dropout, bias, N, N_head
+            d_ff, dropout, bias, d_model, num_heads
         )
         self.inter_transformer = InterTransformer(
-            D_ff, dropout, bias, N, N_head, N_inter
+            d_ff, dropout, bias, d_model, num_heads, num_inter_layers
         )
 
     def encode_audio(self, H_x_prime):
@@ -205,10 +206,10 @@ class Separator(nn.Module):
 class OverlapAdd(nn.Module):
     """Reconstructs a sequence by averaging overlapping chunks and removing padding."""
 
-    def __init__(self, C: int = 160):
+    def __init__(self, chunk_size: int = 160):
         super().__init__()
-        self.C = C
-        self.hop_size = C // 2
+        self.chunk_size = chunk_size
+        self.hop_size = chunk_size // 2
 
     def forward(self, M_prime: torch.Tensor, K: int) -> torch.Tensor:
         B, N, C, I = M_prime.shape
@@ -219,22 +220,22 @@ class OverlapAdd(nn.Module):
         M = M.squeeze(2)
 
         counts = F.fold(
-            M_prime.new_ones(1, C, I), output_size=(1, padded_length), 
+            M_prime.new_ones(1, C, I), output_size=(1, padded_length),
             kernel_size=(1, C), stride=(1, self.hop_size)
             )
         counts = counts.squeeze(2)
         M = M / counts
         return M[:, :, self.hop_size:self.hop_size + K]
-    
+
 
 class AudioDecoder(nn.Module):
     """Reconstructs an audio waveform from features."""
 
-    def __init__(self, bias: bool, N: int = 256, L: int = 16):
+    def __init__(self, bias: bool, d_model: int = 256, encoder_kernel_size: int = 16):
         super().__init__()
         self.transposed_conv1d = nn.ConvTranspose1d(
-            N, 1, kernel_size=L, stride=L // 2, bias=bias
-        )
+            d_model, 1, kernel_size=encoder_kernel_size, stride=encoder_kernel_size // 2, bias=bias
+            )
 
     def forward(self, H_s_hat: torch.Tensor) -> torch.Tensor:
         return self.transposed_conv1d(H_s_hat)
@@ -248,44 +249,45 @@ class AVSepFormer(nn.Module):
 
     Args:
         visual_encoder: Encoder for extracting visual speech features.
-        D_ff: Feed-forward hidden dimension.
+        d_ff: Feed-forward hidden dimension.
         dropout: Dropout probability.
         bias: Whether to use bias in supported layers.
-        N: Number of audio encoder channels.
-        L: Audio encoder kernel size.
-        C: Audio chunk size.
-        N_intra: Number of intra-chunk Transformer layers.
-        N_inter: Number of inter-chunk Transformer layers.
-        N_head: Number of attention heads.
+        d_model: Width of the audio and visual features.
+        encoder_kernel_size: Audio encoder kernel size.
+        chunk_size: Audio chunk size.
+        num_intra_layers: Number of intra-chunk Transformer layers.
+        num_inter_layers: Number of inter-chunk Transformer layers.
+        num_heads: Number of attention heads.
     """
 
-    def __init__(self, visual_encoder: VisualEncoder,
-                 D_ff: int, dropout: float, bias: bool,
-                 N: int = 256, L: int = 16, C: int = 160,
-                 N_intra: int = 8, N_inter: int = 7, N_head: int = 8):
+    def __init__(
+        self, visual_encoder: VisualEncoder, d_ff: int,
+        dropout: float, bias: bool, d_model: int = 256,
+        encoder_kernel_size: int = 16, chunk_size: int = 160,
+        num_intra_layers: int = 8, num_inter_layers: int = 7,
+        num_heads: int = 8):
         super().__init__()
-        self.L = L
-        self.audio_encoder = AudioEncoder(bias, N, L)
+        self.encoder_kernel_size = encoder_kernel_size
+        self.audio_encoder = AudioEncoder(bias, d_model, encoder_kernel_size)
         self.visual_encoder = visual_encoder
-        self.chunk = Chunk(C)
-        self.separator = Separator(
-            D_ff, dropout, bias, N, C, N_head, N_intra, N_inter
-        )
-        self.overlap_add = OverlapAdd(C)
-        self.audio_decoder = AudioDecoder(bias, N, L)
+        self.chunk = Chunk(chunk_size)
+        self.separator = Separator(d_ff, dropout, bias, d_model, chunk_size,
+                                   num_heads, num_intra_layers, num_inter_layers)
+        self.overlap_add = OverlapAdd(chunk_size)
+        self.audio_decoder = AudioDecoder(bias, d_model, encoder_kernel_size)
 
-    def extract_source(self, H_x, H_x_double_prime, PE_v, v, T):
-        H_v = self.visual_encoder(v)
+    def extract_source(self, h, encoded_chunks, video_pos_encoding, mouths, length):
+        video_features = self.visual_encoder(mouths)
         # Match video frames to audio chunks before adding their positions.
-        H_v = F.interpolate(H_v, size=PE_v.size(-1), mode="linear", align_corners=False)
-        H_v = H_v + PE_v
+        video_features = F.interpolate(video_features, size=video_pos_encoding.size(-1), mode="linear", align_corners=False)
+        video_features = video_features + video_pos_encoding
 
-        M_prime = self.separator(H_x_double_prime, H_v)
-        M = self.overlap_add(M_prime, H_x.size(-1))
-        H_s_hat = H_x * M
-        s_hat = self.audio_decoder(H_s_hat)
+        chunk_masks = self.separator(encoded_chunks, video_features)
+        mask = self.overlap_add(chunk_masks, h.size(-1))
+        masked_h = h * mask
+        source = self.audio_decoder(masked_h)
 
-        return s_hat[:, :, :T]
+        return source[:, :, :length]
 
     def forward(self, mixture, mouths1, mouths2, **batch):
         """Separate two speakers conditioned on their lip movements.
@@ -300,25 +302,25 @@ class AVSepFormer(nn.Module):
             Dictionary containing "predicted_sources", a tensor
             of shape (B, 2, T).
         """
-        
-        T = mixture.size(-1)
-        x = mixture.unsqueeze(1)
 
-        padded_length = max(T, self.L)
-        step = self.L // 2
-        remaining = (padded_length - self.L) % step
+        length = mixture.size(-1)
+        mixture = mixture.unsqueeze(1)
+
+        padded_length = max(length, self.encoder_kernel_size)
+        step = self.encoder_kernel_size // 2
+        remaining = (padded_length - self.encoder_kernel_size) % step
 
         if remaining != 0:
             padded_length += step - remaining
-        x = F.pad(x, (0, padded_length - T))
+        mixture = F.pad(mixture, (0, padded_length - length))
 
-        H_x = self.audio_encoder(x)
-        H_x_prime = self.chunk(H_x)
-        H_x_prime, PE_v = self.separator.positional_encoding(H_x_prime)
-        H_x_double_prime = self.separator.encode_audio(H_x_prime)
+        h = self.audio_encoder(mixture)
+        chunks = self.chunk(h)
+        chunks, video_pos_encoding = self.separator.positional_encoding(chunks)
+        encoded_chunks = self.separator.encode_audio(chunks)
 
-        s1_hat = self.extract_source(H_x, H_x_double_prime, PE_v, mouths1, T)
-        s2_hat = self.extract_source(H_x, H_x_double_prime, PE_v, mouths2, T)
+        source1 = self.extract_source(h, encoded_chunks, video_pos_encoding, mouths1, length)
+        source2 = self.extract_source(h, encoded_chunks, video_pos_encoding, mouths2, length)
 
-        predicted_sources = torch.cat([s1_hat, s2_hat], dim=1)
+        predicted_sources = torch.cat([source1, source2], dim=1)
         return {"predicted_sources": predicted_sources}
