@@ -276,6 +276,8 @@ class AVSepFormer(nn.Module):
 
     def extract_source(self, H_x, H_x_double_prime, PE_v, v, T):
         H_v = self.visual_encoder(v)
+        # Match video frames to audio chunks before adding their positions.
+        H_v = F.interpolate(H_v, size=PE_v.size(-1), mode="linear", align_corners=False)
         H_v = H_v + PE_v
 
         M_prime = self.separator(H_x_double_prime, H_v)
