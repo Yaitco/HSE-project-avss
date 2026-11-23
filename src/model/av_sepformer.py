@@ -41,24 +41,16 @@ class Chunk(nn.Module):
         self.hop_size = C // 2
 
     def forward(self, H_x: torch.Tensor) -> torch.Tensor:
-        K = H_x.size(-1)
-        padding_left = self.hop_size
-        remaining = K % self.hop_size
+        remaining = H_x.size(-1) % self.hop_size
 
         padding_right = 0
         if remaining != 0:
             padding_right = self.hop_size - remaining
 
-        H_x = F.pad(H_x, (padding_left, padding_right))
-        chunks = []
-        padded_length = H_x.size(-1)
+        H_x = F.pad(H_x, (self.hop_size, padding_right))
+        H_x_prime = H_x.unfold(2, self.C, self.hop_size)
+        H_x_prime = H_x_prime.permute(0, 1, 3, 2)
 
-        for start in range(0, padded_length - self.C + 1, self.hop_size):
-            end = start + self.C
-            chunk = H_x[:, :, start:end]
-            chunks.append(chunk)
-
-        H_x_prime = torch.stack(chunks, dim=-1)
         return H_x_prime
 
 
@@ -72,19 +64,21 @@ class PositionalEncoding2D(nn.Module):
 
     def forward(self, H_x_prime: torch.Tensor):
         I = H_x_prime.size(-1)
-        c = torch.arange(1, self.C + 1, device=H_x_prime.device).unsqueeze(1)
-        i = torch.arange(1, I + 1, device=H_x_prime.device).unsqueeze(0)
+        c = torch.arange(1, self.C + 1, device=H_x_prime.device)
+        c = c.view(1, 1, self.C, 1)
+        i = torch.arange(1, I + 1, device=H_x_prime.device)
+        i = i.view(1, 1, 1, I)
+
+        frequency = 10000 ** (torch.arange(0, self.N, 4, device=H_x_prime.device) / self.N)
+        frequency = frequency.view(1, -1, 1, 1)
+
         PE = torch.zeros_like(H_x_prime[:1])
-
-        for u in range(self.N // 4):
-            frequency = 10000 ** (4 * u / self.N)
-
-            PE[0, 2 * u] = torch.sin(c / frequency)
-            PE[0, 2 * u + 1] = torch.cos(c / frequency)
-
-            channel = self.N // 2 + 2 * u
-            PE[0, channel] = torch.sin(i / frequency)
-            PE[0, channel + 1] = torch.cos(i / frequency)
+        part = self.N // 2
+        
+        PE[:, :part:2] = torch.sin(c / frequency)
+        PE[:, 1:part:2] = torch.cos(c / frequency)
+        PE[:, part::2] = torch.sin(i / frequency)
+        PE[:, part + 1::2] = torch.cos(i / frequency)
 
         PE_v = PE[:, :, self.C // 2 - 1, :]
         return H_x_prime + PE, PE_v
@@ -219,24 +213,19 @@ class OverlapAdd(nn.Module):
     def forward(self, M_prime: torch.Tensor, K: int) -> torch.Tensor:
         B, N, C, I = M_prime.shape
         padded_length = (I - 1) * self.hop_size + C
-        M = M_prime.new_zeros(B, N, padded_length)
-        counts = M_prime.new_zeros(padded_length)
+        chunks = M_prime.reshape(B, N * C, I)
 
-        for i in range(I):
-            start = i * self.hop_size
-            end = start + C
+        M = F.fold(chunks, output_size=(1, padded_length), kernel_size=(1, C), stride=(1, self.hop_size))
+        M = M.squeeze(2)
 
-            M[:, :, start:end] += M_prime[:, :, :, i]
-            counts[start:end] += 1
-
-        start = self.hop_size
-        end = start + K
-
-        M = M[:, :, start:end]
-        counts = counts[start:end]
+        counts = F.fold(
+            M_prime.new_ones(1, C, I), output_size=(1, padded_length), 
+            kernel_size=(1, C), stride=(1, self.hop_size)
+            )
+        counts = counts.squeeze(2)
         M = M / counts
-        return M
-
+        return M[:, :, self.hop_size:self.hop_size + K]
+    
 
 class AudioDecoder(nn.Module):
     """Reconstructs an audio waveform from features."""
