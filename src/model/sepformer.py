@@ -29,11 +29,16 @@ class OverlapAdd(nn.Module):
     def forward(self, chunks: torch.Tensor, length: int) -> torch.Tensor:
         batch_size, chunk_size, num_chunks, d_out = chunks.shape
         padded_length = (num_chunks - 1) * self.step + chunk_size
-        chunks = chunks.permute(0, 3, 1, 2).reshape(batch_size, d_out * chunk_size, num_chunks)
+        chunks = chunks.permute(0, 3, 1, 2).reshape(
+            batch_size, d_out * chunk_size, num_chunks
+        )
 
-        features = F.fold(chunks, output_size=(1, padded_length),
-                          kernel_size=(1, chunk_size), stride=(1, self.step)
-                          )
+        features = F.fold(
+            chunks,
+            output_size=(1, padded_length),
+            kernel_size=(1, chunk_size),
+            stride=(1, self.step),
+        )
         features = features.squeeze(2).transpose(1, 2)
 
         return features[:, self.step : self.step + length, :]
@@ -58,10 +63,14 @@ class PositionalEncoding(nn.Module):
 
 
 class TransformerLayer(nn.Module):
-    def __init__(self, d_model: int, num_heads: int = 8, d_ff: int = 1024, dropout: float = 0.0) -> None:
+    def __init__(
+        self, d_model: int, num_heads: int = 8, d_ff: int = 1024, dropout: float = 0.0
+    ) -> None:
         super().__init__()
         self.attention_norm = nn.LayerNorm(d_model)
-        self.attention = nn.MultiheadAttention(d_model, num_heads, dropout=dropout, batch_first=True)
+        self.attention = nn.MultiheadAttention(
+            d_model, num_heads, dropout=dropout, batch_first=True
+        )
         self.attention_dropout = nn.Dropout(dropout)
 
         self.ffn_norm = nn.LayerNorm(d_model)
@@ -70,12 +79,14 @@ class TransformerLayer(nn.Module):
             nn.ReLU(),
             nn.Dropout(dropout),
             nn.Linear(d_ff, d_model),
-            nn.Dropout(dropout)
+            nn.Dropout(dropout),
         )
 
     def forward(self, features: torch.Tensor) -> torch.Tensor:
         normalized = self.attention_norm(features)
-        attention_out, _ = self.attention(normalized, normalized, normalized, need_weights=False)
+        attention_out, _ = self.attention(
+            normalized, normalized, normalized, need_weights=False
+        )
         features = features + self.attention_dropout(attention_out)
         normalized = self.ffn_norm(features)
         features = features + self.ffn(normalized)
@@ -84,12 +95,20 @@ class TransformerLayer(nn.Module):
 
 
 class TransformerBlock(nn.Module):
-    def __init__(self, d_model: int, num_layers: int = 8, num_heads: int = 8,
-                 d_ff: int = 1024, dropout: float = 0.0) -> None:
+    def __init__(
+        self,
+        d_model: int,
+        num_layers: int = 8,
+        num_heads: int = 8,
+        d_ff: int = 1024,
+        dropout: float = 0.0,
+    ) -> None:
         super().__init__()
         self.positional = PositionalEncoding(d_model)
-        self.layers = nn.ModuleList([
-            TransformerLayer(d_model, num_heads, d_ff, dropout) for _ in range(num_layers)
+        self.layers = nn.ModuleList(
+            [
+                TransformerLayer(d_model, num_heads, d_ff, dropout)
+                for _ in range(num_layers)
             ]
         )
 
@@ -104,9 +123,14 @@ class TransformerBlock(nn.Module):
 
 
 class SepFormerBlock(nn.Module):
-    def __init__(self, d_model: int, num_layers: int = 8,
-                 num_heads: int = 8, d_ff: int = 1024, 
-                 dropout: float = 0.0) -> None:
+    def __init__(
+        self,
+        d_model: int,
+        num_layers: int = 8,
+        num_heads: int = 8,
+        d_ff: int = 1024,
+        dropout: float = 0.0,
+    ) -> None:
         super().__init__()
         self.intra_transformer = TransformerBlock(
             d_model, num_layers, num_heads, d_ff, dropout
@@ -120,7 +144,9 @@ class SepFormerBlock(nn.Module):
     def forward(self, chunks: torch.Tensor) -> torch.Tensor:
         batch_size, chunk_size, num_chunks, d_model = chunks.shape
 
-        features = chunks.permute(0, 2, 1, 3).reshape(batch_size * num_chunks, chunk_size, d_model)
+        features = chunks.permute(0, 2, 1, 3).reshape(
+            batch_size * num_chunks, chunk_size, d_model
+        )
         features = self.intra_transformer(features)
         features = features.reshape(batch_size, num_chunks, chunk_size, d_model)
 
@@ -136,11 +162,18 @@ class SepFormerBlock(nn.Module):
 
 
 class MaskingNetwork(nn.Module):
-    def __init__(self, n_feats: int = 256, d_model: int = 256,
-                 num_sources: int = 2, chunk_size: int = 250,
-                 num_blocks: int = 2, num_layers: int = 8,
-                 num_heads: int = 8, d_ff: int = 1024,
-                 dropout: float = 0.0) -> None:
+    def __init__(
+        self,
+        n_feats: int = 256,
+        d_model: int = 256,
+        num_sources: int = 2,
+        chunk_size: int = 250,
+        num_blocks: int = 2,
+        num_layers: int = 8,
+        num_heads: int = 8,
+        d_ff: int = 1024,
+        dropout: float = 0.0,
+    ) -> None:
         super().__init__()
 
         self.n_feats = n_feats
@@ -162,7 +195,9 @@ class MaskingNetwork(nn.Module):
 
         self.mask_value = nn.Sequential(nn.Linear(d_model, d_model), nn.Tanh())
         self.mask_gate = nn.Sequential(nn.Linear(d_model, d_model), nn.Sigmoid())
-        self.mask_head = nn.Sequential(nn.Linear(d_model, n_feats, bias=False), nn.ReLU())
+        self.mask_head = nn.Sequential(
+            nn.Linear(d_model, n_feats, bias=False), nn.ReLU()
+        )
 
     def forward(self, h: torch.Tensor, **batch) -> dict[str, torch.Tensor]:
         batch_size, _, length = h.shape
@@ -174,25 +209,36 @@ class MaskingNetwork(nn.Module):
 
         chunks = self.source_linear(self.prelu(chunks))
         _, chunk_size, num_chunks, _ = chunks.shape
-        chunks = chunks.reshape(batch_size, chunk_size, num_chunks, self.num_sources, self.d_model)
+        chunks = chunks.reshape(
+            batch_size, chunk_size, num_chunks, self.num_sources, self.d_model
+        )
         chunks = chunks.permute(0, 3, 1, 2, 4).reshape(
             batch_size * self.num_sources, chunk_size, num_chunks, self.d_model
-            )
-        
+        )
+
         features = self.overlap_add(chunks, length)
         features = self.mask_value(features) * self.mask_gate(features)
 
-        masks = self.mask_head(features).reshape(batch_size, self.num_sources, length, self.n_feats)
+        masks = self.mask_head(features).reshape(
+            batch_size, self.num_sources, length, self.n_feats
+        )
 
         return {"masks": masks.permute(0, 1, 3, 2).contiguous()}
 
 
 class SepFormer(nn.Module):
-    def __init__(self, n_feats=256, d_model=256,
-                 num_sources=2, chunk_size=250,
-                 num_blocks=2, num_layers=8,
-                 num_heads=8, d_ff=1024,
-                 dropout=0.0):
+    def __init__(
+        self,
+        n_feats=256,
+        d_model=256,
+        num_sources=2,
+        chunk_size=250,
+        num_blocks=2,
+        num_layers=8,
+        num_heads=8,
+        d_ff=1024,
+        dropout=0.0,
+    ):
         super().__init__()
 
         self.num_sources = num_sources
@@ -200,10 +246,10 @@ class SepFormer(nn.Module):
 
         self.encoder = nn.Sequential(
             nn.Conv1d(1, n_feats, kernel_size=16, stride=8, bias=False), nn.ReLU()
-            )
+        )
 
         self.masking = MaskingNetwork(
-            n_feats=n_feats, 
+            n_feats=n_feats,
             d_model=d_model,
             num_sources=num_sources,
             chunk_size=chunk_size,
@@ -211,10 +257,12 @@ class SepFormer(nn.Module):
             num_layers=num_layers,
             num_heads=num_heads,
             d_ff=d_ff,
-            dropout=dropout
+            dropout=dropout,
         )
 
-        self.decoder = nn.ConvTranspose1d(n_feats, 1, kernel_size=16, stride=8, bias=False)
+        self.decoder = nn.ConvTranspose1d(
+            n_feats, 1, kernel_size=16, stride=8, bias=False
+        )
 
     def forward(self, mixture: torch.Tensor, **batch):
         batch_size, length = mixture.shape
@@ -231,7 +279,9 @@ class SepFormer(nn.Module):
         masks = self.masking(h)["masks"]
         masked_h = masks * h.unsqueeze(1)
 
-        masked_h = masked_h.reshape(batch_size * self.num_sources, self.n_feats, h.size(-1))
+        masked_h = masked_h.reshape(
+            batch_size * self.num_sources, self.n_feats, h.size(-1)
+        )
         sources = self.decoder(masked_h)
 
         sources = sources.reshape(batch_size, self.num_sources, padded_length)

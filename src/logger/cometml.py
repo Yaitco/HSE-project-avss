@@ -103,8 +103,10 @@ class CometMLWriter:
         previous_step = self.step
         self.step = step
         if (
-            mode != "train" or previous_mode != "train"
-            or self.epoch != previous_epoch or step <= previous_step
+            mode != "train"
+            or previous_mode != "train"
+            or self.epoch != previous_epoch
+            or step <= previous_step
         ):
             self.timer = datetime.now()
         else:
@@ -251,10 +253,7 @@ class CometMLWriter:
         """
         if overwrite:
             self.exp.log_asset_data(
-                table.to_csv(),
-                name=f"{table_name}.csv",
-                overwrite=True,
-                step=self.step
+                table.to_csv(), name=f"{table_name}.csv", overwrite=True, step=self.step
             )
             return
             # log_table does not support step directly
@@ -262,7 +261,7 @@ class CometMLWriter:
         self.exp.log_table(
             filename=self._object_name(table_name) + ".csv",
             tabular_data=table,
-            headers=True
+            headers=True,
         )
 
     def add_images(self, image_names, images):

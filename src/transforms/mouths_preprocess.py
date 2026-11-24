@@ -21,7 +21,7 @@ class MouthsPreprocess(nn.Module):
         self.std = std
 
     def forward(self, sample: dict) -> dict:
-        for name in ('mouths1', 'mouths2'):
+        for name in ("mouths1", "mouths2"):
             mouths = sample[name]
             H, W = mouths.shape[1:]
             assert H >= self.crop_size and W >= self.crop_size
@@ -36,6 +36,6 @@ class MouthsPreprocess(nn.Module):
             mouths = mouths.to(torch.float32) / 255
             mouths = (mouths - self.mean) / self.std
             mouths = mouths.unsqueeze(0)
-            
+
             sample[name] = mouths
         return sample

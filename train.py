@@ -73,7 +73,7 @@ def main(config):
     writer.set_step(0, mode="train")
     trainer.log_performance()
     if config.trainer.get("compile", False):
-        model.compile(mode=config.trainer.get("compile_mode", "default"))  
+        model.compile(mode=config.trainer.get("compile_mode", "default"))
     trainer.train()
     writer.set_step(writer.step, mode="train")
     trainer.log_training_time()

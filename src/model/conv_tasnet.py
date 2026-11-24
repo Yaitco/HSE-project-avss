@@ -16,11 +16,11 @@ class Encoder(nn.Module):
         super().__init__()
 
         self.conv = nn.Conv1d(
-            in_channels=1, 
-            out_channels=n_filters, 
-            kernel_size=kernel_size, 
+            in_channels=1,
+            out_channels=n_filters,
+            kernel_size=kernel_size,
             stride=stride,
-            bias=False
+            bias=False,
         )
         self.relu = nn.ReLU()
 
@@ -45,11 +45,11 @@ class Decoder(nn.Module):
         """Initialize nn.Module and a bias-free ConvTranspose1d: N -> 1."""
         super().__init__()
         self.conv = nn.ConvTranspose1d(
-            in_channels=n_filters, 
-            out_channels=1, 
+            in_channels=n_filters,
+            out_channels=1,
             kernel_size=kernel_size,
             stride=stride,
-            bias=False
+            bias=False,
         )
 
     def forward(self, masked_features: torch.Tensor):
@@ -76,8 +76,14 @@ class TCNBlock(nn.Module):
     Audio/video fusion belongs to the separator, outside this block.
     """
 
-    def __init__(self, bottleneck_channels: int, hidden_channels: int,
-                 skip_channels: int, kernel_size: int, dilation: int):
+    def __init__(
+        self,
+        bottleneck_channels: int,
+        hidden_channels: int,
+        skip_channels: int,
+        kernel_size: int,
+        dilation: int,
+    ):
         """Initialize nn.Module and define the layers for a noncausal block.
 
         Main path: pointwise Conv1d -> PReLU -> global layer norm ->
@@ -91,15 +97,15 @@ class TCNBlock(nn.Module):
         """
         super().__init__()
 
-        assert kernel_size % 2 == 1 
+        assert kernel_size % 2 == 1
         assert dilation >= 0 and kernel_size >= 0
 
         self.conv_pw = nn.Conv1d(
-            in_channels=bottleneck_channels, 
+            in_channels=bottleneck_channels,
             out_channels=hidden_channels,
             kernel_size=1,
         )
-        
+
         self.prelu1 = nn.PReLU()
         self.gln1 = nn.GroupNorm(
             num_groups=1,
@@ -108,7 +114,8 @@ class TCNBlock(nn.Module):
 
         padding = dilation * (kernel_size - 1) // 2
         self.conv_dw = nn.Conv1d(
-            hidden_channels, hidden_channels,
+            hidden_channels,
+            hidden_channels,
             kernel_size=kernel_size,
             dilation=dilation,
             padding=padding,
@@ -122,11 +129,13 @@ class TCNBlock(nn.Module):
         )
 
         self.conv_res = nn.Conv1d(
-            hidden_channels, bottleneck_channels,
+            hidden_channels,
+            bottleneck_channels,
             kernel_size=1,
         )
         self.conv_skip = nn.Conv1d(
-            hidden_channels, skip_channels,
+            hidden_channels,
+            skip_channels,
             kernel_size=1,
         )
 
@@ -155,10 +164,17 @@ class Separator(nn.Module):
     This initial version is noncausal and audio-only.
     """
 
-    def __init__(self, n_filters: int, n_sources: int,
-                 bottleneck_channels: int, hidden_channels: int,
-                 skip_channels: int, kernel_size: int,
-                 blocks_per_repeat: int, n_repeats: int):
+    def __init__(
+        self,
+        n_filters: int,
+        n_sources: int,
+        bottleneck_channels: int,
+        hidden_channels: int,
+        skip_channels: int,
+        kernel_size: int,
+        blocks_per_repeat: int,
+        n_repeats: int,
+    ):
         """Initialize nn.Module and define the separator components.
 
         Input: global layer norm over N channels and K frames, then a
@@ -182,31 +198,30 @@ class Separator(nn.Module):
             num_channels=n_filters,
         )
         self.conv1 = nn.Conv1d(
-            n_filters, bottleneck_channels,
+            n_filters,
+            bottleneck_channels,
             kernel_size=1,
         )
         self.blockss = nn.ModuleList(
-            nn.ModuleList([
-                TCNBlock(
-                    bottleneck_channels,
-                    hidden_channels,
-                    skip_channels,
-                    kernel_size,
-                    dilation=2 ** i
-                )
-                for i in range(blocks_per_repeat)
-            ])
+            nn.ModuleList(
+                [
+                    TCNBlock(
+                        bottleneck_channels,
+                        hidden_channels,
+                        skip_channels,
+                        kernel_size,
+                        dilation=2**i,
+                    )
+                    for i in range(blocks_per_repeat)
+                ]
+            )
             for _ in range(n_repeats)
         )
 
         self.prelu = nn.PReLU()
-        self.conv2 = nn.Conv1d(
-            skip_channels, n_filters * n_sources,
-            kernel_size=1
-        )
+        self.conv2 = nn.Conv1d(skip_channels, n_filters * n_sources, kernel_size=1)
         self.activation = nn.Sigmoid()
         self.skip_channels = skip_channels
-        
 
     def forward(self, encoded_audio: torch.Tensor):
         """Normalize and project the input, then run the TCN blocks in order.
@@ -219,9 +234,13 @@ class Separator(nn.Module):
         multiplication by the masks. Source order is unspecified for PIT.
         """
         B, N, K = encoded_audio.shape
-        x = self.conv1(self.gln(encoded_audio)) 
-        y = torch.zeros((B, self.skip_channels, K), dtype=encoded_audio.dtype, device=encoded_audio.device)
-        
+        x = self.conv1(self.gln(encoded_audio))
+        y = torch.zeros(
+            (B, self.skip_channels, K),
+            dtype=encoded_audio.dtype,
+            device=encoded_audio.device,
+        )
+
         for blocks in self.blockss:
             for block in blocks:
                 x, z = block(x)
@@ -240,11 +259,19 @@ class ConvTasNet(nn.Module):
     remain in the batch for loss masking, metrics and saving predictions.
     """
 
-    def __init__(self, n_filters: int, n_sources: int,
-                 encoder_kernel_size: int, encoder_stride: int,
-                 bottleneck_channels: int, hidden_channels: int,
-                 skip_channels: int, tcn_kernel_size: int,
-                 blocks_per_repeat: int, n_repeats: int):
+    def __init__(
+        self,
+        n_filters: int,
+        n_sources: int,
+        encoder_kernel_size: int,
+        encoder_stride: int,
+        bottleneck_channels: int,
+        hidden_channels: int,
+        skip_channels: int,
+        tcn_kernel_size: int,
+        blocks_per_repeat: int,
+        n_repeats: int,
+    ):
         """Initialize nn.Module, Encoder, Separator and Decoder.
 
         Encoder and Decoder share kernel size and stride, not weight tensors.
@@ -260,11 +287,7 @@ class ConvTasNet(nn.Module):
         self.encoder_kernel_size = encoder_kernel_size
         self.encoder_stride = encoder_stride
 
-        self.encoder = Encoder(
-            n_filters, 
-            encoder_kernel_size, 
-            encoder_stride
-        )
+        self.encoder = Encoder(n_filters, encoder_kernel_size, encoder_stride)
         self.separator = Separator(
             n_filters,
             n_sources,
@@ -273,7 +296,7 @@ class ConvTasNet(nn.Module):
             skip_channels,
             tcn_kernel_size,
             blocks_per_repeat,
-            n_repeats
+            n_repeats,
         )
         self.decoder = Decoder(
             n_filters,
@@ -304,12 +327,9 @@ class ConvTasNet(nn.Module):
 
         x = torch.zeros((B, t_pad), dtype=mixture.dtype, device=mixture.device)
         x[:, :T] = mixture
-        
+
         x = self.encoder(x)
         x = x.unsqueeze(1) * self.separator(x)
         x = self.decoder(x)[..., :T]
 
         return {"predicted_sources": x}
-                
-            
-            

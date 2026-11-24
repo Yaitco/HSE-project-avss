@@ -170,9 +170,11 @@ class BaseTrainer:
         for epoch in range(self.start_epoch, self.epochs + 1):
             self._last_epoch = epoch
             result = self._train_epoch(epoch)
-            
+
             if self.lr_scheduler is not None:
-                if isinstance(self.lr_scheduler, torch.optim.lr_scheduler.ReduceLROnPlateau):
+                if isinstance(
+                    self.lr_scheduler, torch.optim.lr_scheduler.ReduceLROnPlateau
+                ):
                     self.lr_scheduler.step(result["val_SI-SNRi"])
                 else:
                     self.lr_scheduler.step()
@@ -515,7 +517,7 @@ class BaseTrainer:
         """
         resume_path = str(resume_path)
         self.logger.info(f"Loading checkpoint: {resume_path} ...")
-        checkpoint = torch.load(resume_path, weights_only=False, map_location='cpu')
+        checkpoint = torch.load(resume_path, weights_only=False, map_location="cpu")
         self.start_epoch = checkpoint["epoch"] + 1
         if not self.config.trainer.get("reset_monitor_best", False):
             self.mnt_best = checkpoint["monitor_best"]
@@ -545,7 +547,9 @@ class BaseTrainer:
                 self.lr_scheduler = instantiate(
                     self.config.lr_scheduler, optimizer=self.optimizer
                 )
-                self.logger.info("Starting a new scheduler from the restored optimizer LR")
+                self.logger.info(
+                    "Starting a new scheduler from the restored optimizer LR"
+                )
             if self.use_amp and checkpoint.get("scaler"):
                 self.scaler.load_state_dict(checkpoint["scaler"])
 

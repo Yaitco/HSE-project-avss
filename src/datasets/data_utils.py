@@ -72,7 +72,8 @@ def get_dataloaders(config, device):
         sampler_config = config.get("samplers", {}).get(dataset_partition)
         sampler = (
             instantiate(sampler_config, n_sources=len(dataset.data))
-            if sampler_config is not None else None
+            if sampler_config is not None
+            else None
         )
 
         assert config.dataloader.batch_size <= len(dataset), (

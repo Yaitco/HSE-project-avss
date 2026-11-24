@@ -28,10 +28,10 @@ class AVFusion(nn.Module):
         self.audio_channels = audio_channels
         self.video_channels = video_channels
         self.video_projection_channels = video_projection_channels
-        
+
         self.conv1 = nn.Conv1d(
-            video_channels, 
-            video_projection_channels, 
+            video_channels,
+            video_projection_channels,
             kernel_size=1,
         )
 
@@ -52,8 +52,8 @@ class AVFusion(nn.Module):
         video1 = self.conv1(video1)
         video2 = self.conv1(video2)
 
-        video1 = F.interpolate(video1, K, mode='linear', align_corners=False)
-        video2 = F.interpolate(video2, K, mode='linear', align_corners=False)
+        video1 = F.interpolate(video1, K, mode="linear", align_corners=False)
+        video2 = F.interpolate(video2, K, mode="linear", align_corners=False)
         out = torch.cat([audio_features, video1, video2], dim=1)
         out = self.conv2(out)
         return out
@@ -82,11 +82,19 @@ class AVSeparator(Separator):
     ):
         assert n_sources == 2, "This fusion interface accepts exactly two videos"
         super().__init__(
-            n_filters, n_sources, bottleneck_channels, hidden_channels,
-            skip_channels, kernel_size, blocks_per_repeat, n_repeats,
+            n_filters,
+            n_sources,
+            bottleneck_channels,
+            hidden_channels,
+            skip_channels,
+            kernel_size,
+            blocks_per_repeat,
+            n_repeats,
         )
         self.n_sources = n_sources
-        self.fusion = AVFusion(bottleneck_channels, video_channels, video_projection_channels)
+        self.fusion = AVFusion(
+            bottleneck_channels, video_channels, video_projection_channels
+        )
 
     def forward(
         self,
@@ -144,11 +152,7 @@ class AVConvTasNet(nn.Module):
         self.encoder_stride = encoder_stride
         self.video_encoder = video_encoder
 
-        self.encoder = Encoder(
-            n_filters, 
-            encoder_kernel_size, 
-            encoder_stride
-        )
+        self.encoder = Encoder(n_filters, encoder_kernel_size, encoder_stride)
 
         self.separator = AVSeparator(
             n_filters,

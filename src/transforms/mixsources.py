@@ -7,5 +7,5 @@ class MixSources(nn.Module):
         super().__init__()
 
     def forward(self, sample):
-        sample['mixture'] = sample['s1'] + sample['s2']
+        sample["mixture"] = sample["s1"] + sample["s2"]
         return sample

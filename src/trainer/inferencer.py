@@ -127,7 +127,9 @@ class Inferencer(BaseTrainer):
         batch.update(outputs)
 
         if metrics is not None:
-            for name, value in calculate_metrics(self.metrics["inference"], batch).items():
+            for name, value in calculate_metrics(
+                self.metrics["inference"], batch
+            ).items():
                 metrics.update(name, value, n=batch["mixture"].size(0))
 
         # Some saving logic. This is an example
@@ -141,9 +143,21 @@ class Inferencer(BaseTrainer):
                 output_id = Path(batch["filename"][i]).with_suffix(".wav").name
 
                 length = int(batch["lengths"][i])
-                predicted_sources = batch["predicted_sources"][i, :, :length].detach().cpu().numpy()
-                sf.write(self.save_path / part / 's1' / output_id, predicted_sources[0], samplerate=batch['sample_rate'], subtype="FLOAT")
-                sf.write(self.save_path / part / 's2' / output_id, predicted_sources[1], samplerate=batch['sample_rate'], subtype="FLOAT")
+                predicted_sources = (
+                    batch["predicted_sources"][i, :, :length].detach().cpu().numpy()
+                )
+                sf.write(
+                    self.save_path / part / "s1" / output_id,
+                    predicted_sources[0],
+                    samplerate=batch["sample_rate"],
+                    subtype="FLOAT",
+                )
+                sf.write(
+                    self.save_path / part / "s2" / output_id,
+                    predicted_sources[1],
+                    samplerate=batch["sample_rate"],
+                    subtype="FLOAT",
+                )
 
         return batch
 

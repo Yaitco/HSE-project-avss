@@ -42,7 +42,7 @@ class VideoEncoder(nn.Module):
         if self.freeze:
             self.extractor.eval()
         return self
-            
+
     def forward(self, mouths: torch.Tensor, lengths=None):
         """Extract [B, F, 512] and transpose to [B, 512, F].
 

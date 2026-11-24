@@ -25,7 +25,7 @@ class RelativeGain(nn.Module):
         gain2 = 10 ** (-gain_db / 20)
         s1 = sources[0] * gain1
         s2 = sources[1] * gain2
-        
+
         augmented_sources = torch.stack([s1, s2])
 
         energy = sources.square().sum()

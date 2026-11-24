@@ -9,6 +9,7 @@ from torch.nn.attention import SDPBackend, sdpa_kernel
 import pandas as pd
 from time import perf_counter
 
+
 class Trainer(BaseTrainer):
     """
     Trainer class. Defines the logic of batch logging and processing.
@@ -39,13 +40,15 @@ class Trainer(BaseTrainer):
         metric_funcs = self.metrics["inference"]
         if self.is_train:
             metric_funcs = self.metrics["train"]
-            
+
             torch.cuda.synchronize(self.device)
             step_start = perf_counter()
-            
+
             self.optimizer.zero_grad()
 
-        with torch.autocast(device_type="cuda", dtype=torch.float16, enabled=self.use_amp):
+        with torch.autocast(
+            device_type="cuda", dtype=torch.float16, enabled=self.use_amp
+        ):
             outputs = self.model(**batch)
 
         batch.update(outputs)
@@ -54,7 +57,9 @@ class Trainer(BaseTrainer):
         batch.update(all_losses)
 
         if self.is_train:
-            self.scaler.scale(batch["loss"]).backward()  # sum of all losses is always called loss
+            self.scaler.scale(
+                batch["loss"]
+            ).backward()  # sum of all losses is always called loss
             self.scaler.unscale_(self.optimizer)
             self._clip_grad_norm()
             self.scaler.step(self.optimizer)
@@ -65,7 +70,9 @@ class Trainer(BaseTrainer):
 
         # update metrics for each loss (in case of multiple losses)
         for loss_name in self.config.writer.loss_names:
-            metrics.update(loss_name, batch[loss_name].item(), n=batch["mixture"].size(0))
+            metrics.update(
+                loss_name, batch[loss_name].item(), n=batch["mixture"].size(0)
+            )
 
         for name, value in calculate_metrics(metric_funcs, batch).items():
             metrics.update(name, value, n=batch["mixture"].size(0))
@@ -100,7 +107,7 @@ class Trainer(BaseTrainer):
         weights_path.parent.mkdir(parents=True, exist_ok=True)
 
         torch.save(self.model.state_dict(), weights_path)
-        model_size_mb = weights_path.stat().st_size / (1024 ** 2)
+        model_size_mb = weights_path.stat().st_size / (1024**2)
 
         device = next(self.model.parameters()).device
         mixture = torch.randn(1, 32000, device=device)
@@ -120,7 +127,9 @@ class Trainer(BaseTrainer):
         flops = counter.get_total_flops()
         torch.backends.mha.set_fastpath_enabled(fastpath)
 
-        with torch.inference_mode(), torch.autocast(device_type="cuda", dtype=torch.float16, enabled=self.use_amp):
+        with torch.inference_mode(), torch.autocast(
+            device_type="cuda", dtype=torch.float16, enabled=self.use_amp
+        ):
             for _ in range(5):
                 self.model(**model_inputs)
 
@@ -134,9 +143,8 @@ class Trainer(BaseTrainer):
                 torch.cuda.synchronize(device)
 
             inference_time_ms = (perf_counter() - start) * 1000 / 10
-            peak_gpu_memory_mb = (torch.cuda.max_memory_allocated(device) / (1024 ** 2))
+            peak_gpu_memory_mb = torch.cuda.max_memory_allocated(device) / (1024**2)
 
-        
         self.model.train(was_training)
 
         self.performance = {
@@ -146,13 +154,14 @@ class Trainer(BaseTrainer):
                 "inference_time_ms": inference_time_ms,
                 "peak_gpu_memory_mb": peak_gpu_memory_mb,
                 "training_step_time_ms": None,
-                "FLOPs": flops
+                "FLOPs": flops,
             }
         }
 
         self.writer.add_table(
             "performance",
-            pd.DataFrame.from_dict(self.performance, orient="index"), overwrite=True
+            pd.DataFrame.from_dict(self.performance, orient="index"),
+            overwrite=True,
         )
 
     def log_training_time(self):
@@ -163,9 +172,10 @@ class Trainer(BaseTrainer):
 
         model_name = type(self.model).__name__
 
-        self.performance[model_name]["training_step_time_ms"] = (sum(times) / len(times))
+        self.performance[model_name]["training_step_time_ms"] = sum(times) / len(times)
 
         self.writer.add_table(
             "performance",
-            pd.DataFrame.from_dict(self.performance, orient="index"), overwrite=True
+            pd.DataFrame.from_dict(self.performance, orient="index"),
+            overwrite=True,
         )

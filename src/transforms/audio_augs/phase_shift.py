@@ -51,7 +51,7 @@ class PhaseShift(nn.Module):
         for speaker in ("s1", "s2"):
             if self.p < torch.rand(1):
                 continue
-            
+
             phase_degrees = random.uniform(*self.phase_range)
 
             audio = sample[speaker]

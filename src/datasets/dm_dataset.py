@@ -8,13 +8,14 @@ from pathlib import Path
 from torch.utils.data import Dataset
 from src.utils.io_utils import ROOT_PATH
 
+
 class DynamicMixingDataset(Dataset):
     def __init__(self, split, mouths, data_dir=None, transforms=None):
-        assert split in ['train', 'test']
+        assert split in ["train", "test"]
 
         if data_dir is None:
             data_dir = ROOT_PATH / "data" / "datasets" / "dla_dataset"
-        
+
         data_dir = Path(data_dir)
         assert data_dir.exists()
 
@@ -26,21 +27,21 @@ class DynamicMixingDataset(Dataset):
         data = []
         audio_dir = Path(data_dir) / "audio" / split
         mouths_dir = Path(data_dir) / "mouths"
-        
+
         for path in sorted(Path(audio_dir / "s1").iterdir()):
             entry_s1 = {}
             entry_s2 = {}
             if path.suffix in [".mp3", ".wav", ".flac"]:
-                s1, s2 = path.stem.split('_')
+                s1, s2 = path.stem.split("_")
 
                 entry_s1["path"] = path
-                
+
                 s2_path = audio_dir / "s2" / path.name
                 assert s2_path.exists()
                 entry_s2["path"] = s2_path
 
-                entry_s1['id'] = s1
-                entry_s2['id'] = s2
+                entry_s1["id"] = s1
+                entry_s2["id"] = s2
 
                 if mouths:
                     mouths1_path = Path(mouths_dir) / (s1 + ".npz")
@@ -51,13 +52,12 @@ class DynamicMixingDataset(Dataset):
                     entry_s1["mouths_path"] = mouths1_path
                     entry_s2["mouths_path"] = mouths2_path
 
-
             if len(entry_s1) > 0:
                 data.append(entry_s1)
                 data.append(entry_s2)
 
         self.data = list({d["id"]: d for d in data}.values())
-                
+
     def __len__(self):
         return len(self.data) // 2
 
@@ -67,7 +67,7 @@ class DynamicMixingDataset(Dataset):
         return waveform, sample_rate
 
     def _read_mouths(self, path):
-        mouths = torch.from_numpy(np.load(path)['data'])
+        mouths = torch.from_numpy(np.load(path)["data"])
         return mouths
 
     def __getitem__(self, indices):
@@ -82,17 +82,17 @@ class DynamicMixingDataset(Dataset):
         assert sr1 == sr2
 
         item = {
-            's1': wf1,
-            's2': wf2,
-            'filename': entry1['path'].name,
-            'sample_rate': sr1,
+            "s1": wf1,
+            "s2": wf2,
+            "filename": entry1["path"].name,
+            "sample_rate": sr1,
         }
 
         if self.mouths:
-            mouths1 = self._read_mouths(entry1['mouths_path'])
-            mouths2 = self._read_mouths(entry2['mouths_path'])
-            item['mouths1'] = mouths1
-            item['mouths2'] = mouths2
+            mouths1 = self._read_mouths(entry1["mouths_path"])
+            mouths2 = self._read_mouths(entry2["mouths_path"])
+            item["mouths1"] = mouths1
+            item["mouths2"] = mouths2
 
         if self.transforms is not None:
             item = self.transforms(item)

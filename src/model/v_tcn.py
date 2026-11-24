@@ -11,10 +11,17 @@ class VTCNBlock(nn.Module):
         self.layers = nn.Sequential(
             nn.ReLU(),
             nn.BatchNorm1d(channels),
-            nn.Conv1d(channels, channels, kernel_size=3, padding=1, groups=channels, bias=False),
+            nn.Conv1d(
+                channels,
+                channels,
+                kernel_size=3,
+                padding=1,
+                groups=channels,
+                bias=False,
+            ),
             nn.PReLU(),
             nn.BatchNorm1d(channels),
-            nn.Conv1d(channels, channels, kernel_size=1, bias=False)
+            nn.Conv1d(channels, channels, kernel_size=1, bias=False),
         )
 
     def forward(self, H_v: torch.Tensor) -> torch.Tensor:

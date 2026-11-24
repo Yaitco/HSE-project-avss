@@ -85,8 +85,10 @@ class WandBWriter:
         previous_step = self.step
         self.step = step
         if (
-            mode != "train" or previous_mode != "train"
-            or self.epoch != previous_epoch or step <= previous_step
+            mode != "train"
+            or previous_mode != "train"
+            or self.epoch != previous_epoch
+            or step <= previous_step
         ):
             self.timer = datetime.now()
         else:
@@ -149,7 +151,8 @@ class WandBWriter:
             {
                 self._object_name(scalar_name): scalar
                 for scalar_name, scalar in scalars.items()
-            } | {"epoch": self.epoch},
+            }
+            | {"epoch": self.epoch},
             step=self.step,
         )
 

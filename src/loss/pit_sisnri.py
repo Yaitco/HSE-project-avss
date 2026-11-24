@@ -2,6 +2,7 @@ from itertools import permutations
 import torch
 from torch import nn
 
+
 class PITSISNRi(nn.Module):
     """
     Calculate negative SI-SNR loss with optional PIT.
@@ -14,7 +15,7 @@ class PITSISNRi(nn.Module):
             If False, match predictions and targets by source index.
     """
 
-    def __init__(self, eps: float = 1e-8, max_si_snr = None, pit=False) -> None:
+    def __init__(self, eps: float = 1e-8, max_si_snr=None, pit=False) -> None:
         super().__init__()
         self.eps = eps
         self.max_si_snr = max_si_snr
@@ -23,15 +24,22 @@ class PITSISNRi(nn.Module):
     def si_snr(self, s_hat: torch.Tensor, s: torch.Tensor) -> torch.Tensor:
         s_hat = s_hat.float()
         s = s.to(device=s_hat.device, dtype=torch.float32)
-        
+
         s_hat = s_hat - s_hat.mean(dim=-1, keepdim=True)
         s = s - s.mean(dim=-1, keepdim=True)
-        s_target = ((s_hat * s).sum(dim=-1, keepdim=True) / ((s**2).sum(dim=-1, keepdim=True) + self.eps)) * s
+        s_target = (
+            (s_hat * s).sum(dim=-1, keepdim=True)
+            / ((s**2).sum(dim=-1, keepdim=True) + self.eps)
+        ) * s
         e = s_hat - s_target
 
-        return 10 * torch.log10(((s_target**2).sum(dim=-1) + self.eps) / ((e**2).sum(dim=-1) + self.eps))
+        return 10 * torch.log10(
+            ((s_target**2).sum(dim=-1) + self.eps) / ((e**2).sum(dim=-1) + self.eps)
+        )
 
-    def forward(self, predicted_sources: torch.Tensor, sources: torch.Tensor, **batch) -> dict[str, torch.Tensor]:
+    def forward(
+        self, predicted_sources: torch.Tensor, sources: torch.Tensor, **batch
+    ) -> dict[str, torch.Tensor]:
         s_hat = predicted_sources
         s = sources.to(device=s_hat.device)
 
@@ -56,5 +64,3 @@ class PITSISNRi(nn.Module):
         best_score = torch.stack(scores, dim=1).max(1).values
 
         return {"loss": -best_score.mean()}
-
-
