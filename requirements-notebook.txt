@@ -6,7 +6,6 @@ numpy
 tqdm
 matplotlib
 pandas
-wandb
 comet_ml
 huggingface-hub
 scipy
