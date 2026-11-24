@@ -28,6 +28,7 @@ def masked_si_snr(s_hat, s, mask, lengths, eps):
 
 @torch.no_grad()
 def prepare_sources(predicted_sources, sources, mixture, lengths, eps=1e-8, **batch):
+    """Match reference sources to predictions by mean SI-SNR."""
     s_hat = predicted_sources.detach().float()
     s = sources.to(device=s_hat.device, dtype=torch.float32)
     x = mixture.to(device=s_hat.device, dtype=torch.float32)
@@ -80,6 +81,8 @@ def metric_pool(num_workers):
 
 
 class SeparationMetric(BaseMetric):
+    """Score matched speech separation outputs."""
+
     needs_cpu = True
 
     def __init__(self, sample_rate=16000, name=None, num_workers=4, eps=1e-8):
@@ -116,6 +119,7 @@ def cpu_sources(prepared):
 
 
 def calculate_metrics(metric_funcs, batch):
+    """Calculate batch metrics, reusing source matching where possible."""
     results = {}
     prepared_batches = {}
     cpu_batches = {}

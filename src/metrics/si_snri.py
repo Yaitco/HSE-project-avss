@@ -2,6 +2,8 @@ from src.metrics.separation_metric import SeparationMetric
 
 
 class SISNRi(SeparationMetric):
+    """Measure SI-SNR improvement over the input mixture."""
+
     needs_cpu = False
 
     def __init__(self, eps: float = 1e-8, name: str = "SI-SNRi"):

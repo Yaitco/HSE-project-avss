@@ -5,6 +5,8 @@ from src.metrics.separation_metric import SeparationMetric
 
 
 class SDRi(SeparationMetric):
+    """Measure SDR improvement over the input mixture."""
+
     needs_cpu = False
 
     def __init__(self, name="SDRI"):
