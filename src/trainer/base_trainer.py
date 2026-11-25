@@ -281,6 +281,11 @@ class BaseTrainer:
         self.model.eval()
         self.evaluation_metrics.reset()
         with torch.no_grad():
+            self.writer.set_step(epoch * self.epoch_len, part, epoch=epoch)
+            remaining = (
+                self.cfg_trainer.get("val_audio_samples", 0) if part == "val" else 0
+            )
+
             for batch_idx, batch in tqdm(
                 enumerate(dataloader),
                 desc=part,
@@ -290,13 +295,32 @@ class BaseTrainer:
                     batch,
                     metrics=self.evaluation_metrics,
                 )
-            self.writer.set_step(epoch * self.epoch_len, part, epoch=epoch)
+                if remaining > 0:
+                    count = min(remaining, batch["mixture"].shape[0])
+                    self._log_validation_audio(batch, count)
+                    remaining -= count
             self._log_scalars(self.evaluation_metrics)
             self._log_batch(
                 batch_idx, batch, part
             )  # log only the last batch during inference
 
         return self.evaluation_metrics.result()
+
+    def _log_validation_audio(self, batch, count):
+        for i in range(count):
+            tracks = {
+                "mix": batch["mixture"][i],
+                "ref_s1": batch["sources"][i, 0],
+                "ref_s2": batch["sources"][i, 1],
+                "pred_s1": batch["predicted_sources"][i, 0],
+                "pred_s2": batch["predicted_sources"][i, 1],
+            }
+            length = int(batch["lengths"][i])
+            for track_name, waveform in tracks.items():
+                name = f"{batch['filename'][i]}_{track_name}"
+                self.writer.add_audio(
+                    name, waveform[:length].float(), sample_rate=batch["sample_rate"]
+                )
 
     def _monitor_performance(self, logs, not_improved_count):
         """

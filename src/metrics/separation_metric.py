@@ -54,6 +54,7 @@ def prepare_sources(predicted_sources, sources, mixture, lengths, eps=1e-8, **ba
         "mixture": x,
         "lengths": lengths.cpu(),
         "improvement": best_scores - mixture_scores,
+        "ordered_improvement": scores[0] - mixture_scores,
     }
 
 

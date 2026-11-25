@@ -3,6 +3,7 @@ import soundfile as sf
 import torch
 
 from pathlib import Path
+from random import Random
 
 
 from torch.utils.data import Dataset
@@ -10,7 +11,15 @@ from src.utils.io_utils import ROOT_PATH
 
 
 class AvssDataset(Dataset):
-    def __init__(self, split, mouths, data_dir=None, transforms=None):
+    def __init__(
+        self,
+        split,
+        mouths,
+        data_dir=None,
+        transforms=None,
+        max_examples=None,
+        subset_seed=67,
+    ):
         assert split in ["train", "test", "val", "synthetic_val", "polarity_val"]
 
         if data_dir is None:
@@ -57,6 +66,10 @@ class AvssDataset(Dataset):
 
             if len(entry) > 0:
                 data.append(entry)
+
+        if max_examples is not None and max_examples < len(data):
+            data.sort(key=lambda item: item["mix_path"].name)
+            data = Random(subset_seed).sample(data, max_examples)
 
         self.data = data
 

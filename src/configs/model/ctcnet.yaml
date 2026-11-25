@@ -1,0 +1,11 @@
+_target_: src.model.CTCNet
+n_filters: 512
+encoder_kernel_size: 21
+encoder_stride: 10
+n_cycles: 3
+n_audio_cycles: 5
+
+video_encoder:
+  _target_: src.model.lipreading_loader.build_video_encoder
+  repo_dir: data/lipreading
+  checkpoint_path: resnet18_mstcn_video.pth
