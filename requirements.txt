@@ -13,7 +13,6 @@ soundfile==0.14.0
 
 # No installed version established from Kaggle GPU release diffs.
 comet_ml
-huggingface-hub==2.4.0
 scipy
 hydra-core
 pre-commit

@@ -7,7 +7,6 @@ tqdm
 matplotlib
 pandas
 comet_ml
-huggingface-hub
 scipy
 hydra-core
 soundfile==0.14.0
