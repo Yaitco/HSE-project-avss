@@ -21,10 +21,6 @@ def collate_fn(dataset_items: list[dict]):
     lengths = torch.tensor([wave.shape[0] for wave in mixtures])
     padded_mixtures = pad_sequence(mixtures, batch_first=True)
 
-    sources = [item["sources"].T for item in dataset_items]
-    padded_sources = pad_sequence(sources, batch_first=True)
-    padded_sources = padded_sources.transpose(1, 2)
-
     filenames = [item["filename"] for item in dataset_items]
 
     sample_rate = dataset_items[0]["sample_rate"]
@@ -32,11 +28,14 @@ def collate_fn(dataset_items: list[dict]):
 
     result_batch = {
         "mixture": padded_mixtures,
-        "sources": padded_sources,
         "lengths": lengths,
         "filename": filenames,
         "sample_rate": sample_rate,
     }
+
+    if all("sources" in item for item in dataset_items):
+        sources = [item["sources"].T for item in dataset_items]
+        result_batch["sources"] = pad_sequence(sources, batch_first=True).transpose(1, 2)
 
     if "mouths1" in dataset_items[0]:
         for name in ["mouths1", "mouths2"]:

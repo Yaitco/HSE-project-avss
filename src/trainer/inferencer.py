@@ -98,6 +98,12 @@ class Inferencer(BaseTrainer):
             part_logs[part] = logs
         return part_logs
 
+    def move_batch_to_device(self, batch):
+        for name in self.cfg_trainer.device_tensors:
+            if name in batch:
+                batch[name] = batch[name].to(self.device)
+        return batch
+
     def process_batch(self, batch_idx, batch, metrics, part):
         """
         Run batch through the model, compute metrics, and
@@ -126,21 +132,19 @@ class Inferencer(BaseTrainer):
         outputs = self.model(**batch)
         batch.update(outputs)
 
-        if metrics is not None:
+        if metrics is not None and "sources" in batch:
             for name, value in calculate_metrics(
                 self.metrics["inference"], batch
             ).items():
                 metrics.update(name, value, n=batch["mixture"].size(0))
 
-        # Some saving logic. This is an example
-        # Use if you need to save predictions on disk
         if self.save_path is not None:
             batch_size = batch["mixture"].shape[0]
 
             for i in range(batch_size):
-                # clone because of
-                # https://github.com/pytorch/pytorch/issues/1995
-                output_id = Path(batch["filename"][i]).with_suffix(".wav").name
+                filename = Path(batch["filename"][i])
+                output_id = filename.name
+                subtype = "FLOAT" if filename.suffix.lower() == ".wav" else None
 
                 length = int(batch["lengths"][i])
                 predicted_sources = (
@@ -150,13 +154,13 @@ class Inferencer(BaseTrainer):
                     self.save_path / part / "s1" / output_id,
                     predicted_sources[0],
                     samplerate=batch["sample_rate"],
-                    subtype="FLOAT",
+                    subtype=subtype,
                 )
                 sf.write(
                     self.save_path / part / "s2" / output_id,
                     predicted_sources[1],
                     samplerate=batch["sample_rate"],
-                    subtype="FLOAT",
+                    subtype=subtype,
                 )
 
         return batch
@@ -183,18 +187,20 @@ class Inferencer(BaseTrainer):
             (self.save_path / part / "s1").mkdir(exist_ok=True, parents=True)
             (self.save_path / part / "s2").mkdir(exist_ok=True, parents=True)
 
+        has_references = False
         with torch.no_grad():
             for batch_idx, batch in tqdm(
                 enumerate(dataloader),
                 desc=part,
                 total=len(dataloader),
             ):
+                has_references = has_references or "sources" in batch
                 batch = self.process_batch(
                     batch_idx=batch_idx,
                     batch=batch,
                     part=part,
                     metrics=self.evaluation_metrics,
                 )
-        if self.evaluation_metrics:
+        if self.evaluation_metrics and has_references:
             return self.evaluation_metrics.result()
         return {}

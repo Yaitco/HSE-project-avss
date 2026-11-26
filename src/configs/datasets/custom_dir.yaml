@@ -1,0 +1,4 @@
+custom:
+  _target_: src.datasets.custom_dir_dataset.CustomDirDataset
+  data_dir: ${data_dir}
+  mouths: false

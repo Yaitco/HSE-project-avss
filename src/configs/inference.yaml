@@ -1,13 +1,20 @@
 defaults:
-  - model: baseline
-  - metrics: example
-  - datasets: example_eval # we do not want to run inference on training data
+  - model: conv_tasnet
+  - metrics: sisnri
+  - datasets: custom_dir
   - dataloader: example
-  - transforms: example
   - _self_
+
+data_dir: ???
+dataloader:
+  batch_size: 1
+transforms:
+  batch_transforms:
+    train: null
+    inference: null
 inferencer:
-  device_tensors: ["data_object", "labels"] # which tensors should be on device (ex. GPU)
-  device: auto # device name or "auto"
-  save_path: "example" # any name here, can be a dataset name
+  device_tensors: [mixture, sources, mouths1, mouths2]
+  device: auto
+  save_path: ???
   seed: 1
-  from_pretrained: "saved/model_best.pth" # path to the pretrained model
+  from_pretrained: ???
