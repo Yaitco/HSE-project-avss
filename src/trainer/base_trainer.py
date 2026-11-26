@@ -1,3 +1,7 @@
+"""
+Training lifecycle, validation, monitoring and checkpoint restoration.
+"""
+
 from abc import abstractmethod
 
 import torch
@@ -201,14 +205,17 @@ class BaseTrainer:
 
     def _train_epoch(self, epoch):
         """
-        Training logic for an epoch, including logging and evaluation on
-        non-train partitions.
+        Train for one configured epoch and evaluate all validation partitions.
+
+        Train scalar reports use the most recent log window; validation reports
+        aggregate the complete partition.
 
         Args:
-            epoch (int): current training epoch.
+            epoch (int): Current epoch number.
+
         Returns:
-            logs (dict): logs that contain the average loss and metric in
-                this epoch.
+            logs (dict): Latest train-window values and partition-prefixed validation
+                metrics.
         """
         self.is_train = True
         self.model.train()
@@ -307,6 +314,13 @@ class BaseTrainer:
         return self.evaluation_metrics.result()
 
     def _log_validation_audio(self, batch, count):
+        """
+        Log length-trimmed mixture, references and predictions for selected examples.
+
+        Args:
+            batch (dict): Processed audio batch with sources and predicted_sources.
+            count (int): Number of leading examples to log.
+        """
         for i in range(count):
             tracks = {
                 "mix": batch["mixture"][i],
@@ -391,9 +405,8 @@ class BaseTrainer:
 
     def transform_batch(self, batch):
         """
-        Transforms elements in batch. Like instance transform inside the
-        BaseDataset class, but for the whole batch. Improves pipeline speed,
-        especially if used with a GPU.
+        Apply partition-specific transforms to named batch tensors on the
+        configured device.
 
         Each tensor in a batch undergoes its own transform defined by the key.
 
@@ -466,17 +479,16 @@ class BaseTrainer:
     @abstractmethod
     def _log_batch(self, batch_idx, batch, mode="train"):
         """
-        Abstract method. Should be defined in the nested Trainer Class.
-
-        Log data from batch. Calls self.writer.add_* to log data
-        to the experiment tracker.
+        Batch-logging extension point implemented by concrete trainers.
 
         Args:
-            batch_idx (int): index of the current batch.
-            batch (dict): dict-based batch after going through
-                the 'process_batch' function.
-            mode (str): train or inference. Defines which logging
-                rules to apply.
+            batch_idx (int): Batch position in the partition.
+            batch (dict): Processed batch.
+            mode (str): Partition name.
+
+        Returns:
+            marker (NotImplementedError): Unsupported-operation marker in the base
+                implementation.
         """
         return NotImplementedError()
 
@@ -529,15 +541,14 @@ class BaseTrainer:
 
     def _resume_checkpoint(self, resume_path):
         """
-        Resume from a saved checkpoint (in case of server crash, etc.).
-        The function loads state dicts for everything, including model,
-        optimizers, etc.
+        Restore model weights and resume after the saved epoch.
 
-        Notice that the checkpoint should be located in the current experiment
-        saved directory (where all checkpoints are saved in '_save_checkpoint').
+        Optimizer and AMP scaler state are restored when the optimizer configuration
+        matches. An unchanged scheduler is restored; a changed scheduler starts
+        from the restored optimizer learning rate. Checkpoints are loaded on CPU.
 
         Args:
-            resume_path (str): Path to the checkpoint to be resumed.
+            resume_path (str | Path): Checkpoint file path.
         """
         resume_path = str(resume_path)
         self.logger.info(f"Loading checkpoint: {resume_path} ...")
@@ -554,7 +565,7 @@ class BaseTrainer:
             )
         self.model.load_state_dict(checkpoint["state_dict"])
 
-        # load optimizer state from checkpoint only when optimizer type is not changed.
+        # Restore optimizer state only when its complete configuration matches.
         if checkpoint["config"]["optimizer"] != self.config["optimizer"]:
             self.logger.warning(
                 "Warning: Optimizer given in the config file is different "
@@ -583,14 +594,11 @@ class BaseTrainer:
 
     def _from_pretrained(self, pretrained_path):
         """
-        Init model with weights from pretrained pth file.
-
-        Notice that 'pretrained_path' can be any path on the disk. It is not
-        necessary to locate it in the experiment saved dir. The function
-        initializes only the model.
+        Load a raw state dictionary or the state_dict field of a training checkpoint.
 
         Args:
-            pretrained_path (str): path to the model state dict.
+            pretrained_path (str | Path): Weight file; optimizer and scheduler states
+                are ignored.
         """
         pretrained_path = str(pretrained_path)
         if hasattr(self, "logger"):  # to support both trainer and inferencer

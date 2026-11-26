@@ -1,3 +1,7 @@
+"""
+Random seeds, run directories, provenance and experiment logging initialization.
+"""
+
 import logging
 import os
 import random
@@ -30,10 +34,10 @@ def set_worker_seed(worker_id):
 
 def set_random_seed(seed):
     """
-    Set random seed for model training or inference.
+    Seed Python, NumPy and PyTorch and select deterministic cuDNN behavior.
 
     Args:
-        seed (int): defines which seed to use.
+        seed (int): Shared random seed.
     """
     # fix random seeds for reproducibility
     torch.manual_seed(seed)
@@ -63,19 +67,10 @@ def generate_id(length: int = 8) -> str:
 
 def log_git_commit_and_patch(save_dir):
     """
-    Log current git commit and patch to save dir.
-    Improves reproducibility by allowing to run the same code version:
-        git checkout commit_hash_from_commit_path
-        git apply patch_path
-
-    If you created new files and want to have them in patch,
-    stage them via git add before running the script.
-
-    Patch can be applied via the following command:
-        git apply patch_path
+    Save the current commit ID and tracked/staged changes for reproducibility.
 
     Args:
-        save_dir (Path): directory to save patch and commit in
+        save_dir (Path): Experiment directory for git_commit.txt and git_diff.patch.
     """
     print("Logging git commit and patch...")
     commit_path = save_dir / "git_commit.txt"
@@ -104,12 +99,15 @@ def resume_config(save_dir):
 
 def saving_init(save_dir, config):
     """
-    Initialize saving by getting run_id.
+    Prepare the run directory, Comet identity and saved configuration.
+
+    An existing directory is reused for resume; override removes its previous
+    contents. A new directory receives a new experiment ID. Git provenance is
+    saved after updating the writer fields in config.
 
     Args:
-        save_dir (Path): path to the directory to log everything:
-            logs, checkpoints, config, etc.
-        config (DictConfig): hydra config for the current experiment.
+        save_dir (Path): Experiment output directory.
+        config (DictConfig): Mutable training configuration.
     """
     run_id = None
 
@@ -144,14 +142,13 @@ def saving_init(save_dir, config):
 
 def setup_saving_and_logging(config):
     """
-    Initialize the logger, writer, and saving directory.
-    The saving directory is defined by the run_name and save_dir
-    arguments of config.writer and config.trainer, respectively.
+    Initialize the run directory and Python logger, appending logs on resume.
 
     Args:
-        config (DictConfig): hydra config for the current experiment.
+        config (DictConfig): Configuration with trainer.save_dir and writer.run_name.
+
     Returns:
-        logger (Logger): logger that logs output.
+        logger (Logger): Configured train logger.
     """
     save_dir = ROOT_PATH / config.trainer.save_dir / config.writer.run_name
     saving_init(save_dir, config)

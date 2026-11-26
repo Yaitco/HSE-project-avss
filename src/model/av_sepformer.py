@@ -1,3 +1,7 @@
+"""
+Video-conditioned dual-path Transformer separation with shared speaker weights.
+"""
+
 import torch
 from torch import nn
 import torch.nn.functional as F
@@ -6,9 +10,19 @@ from src.model.v_tcn import VTCN
 
 
 class AudioEncoder(nn.Module):
-    """Encode an audio waveform into latent features."""
+    """
+    Encode mono audio using a linear strided convolution.
+    """
 
     def __init__(self, bias: bool, d_model: int = 256, encoder_kernel_size: int = 16):
+        """
+        Configure the strided audio encoder.
+
+        Args:
+            bias (bool): Enable bias parameters in the supported layers.
+            d_model (int): Transformer feature dimension.
+            encoder_kernel_size (int): Audio encoder/decoder kernel size in samples.
+        """
         super().__init__()
         self.conv1d = nn.Conv1d(
             1,
@@ -19,13 +33,32 @@ class AudioEncoder(nn.Module):
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """
+        Encode audio after caller-side temporal padding.
+
+        Args:
+            x (Tensor): Waveforms (B, 1, T).
+
+        Returns:
+            features (Tensor): Encoded audio (B, d_model, K).
+        """
         return self.conv1d(x)
 
 
 class VisualEncoder(nn.Module):
-    """Extracts lip movement features and processes them with V_TCN."""
+    """
+    Extract shared Lipreading features and refine them with a trainable VTCN.
+    """
 
     def __init__(self, video_encoder: nn.Module, d_model: int = 256):
+        """
+        Configure the extractor and VTCN projection.
+
+        Args:
+            video_encoder (nn.Module): Shared extractor producing video features (B,
+                512, F).
+            d_model (int): Transformer feature dimension.
+        """
         super().__init__()
 
         self.lip_embedding_extractor = video_encoder
@@ -33,20 +66,46 @@ class VisualEncoder(nn.Module):
         self.d_model = d_model
 
     def forward(self, v: torch.Tensor) -> torch.Tensor:
+        """
+        Refine frame-level video features without changing their frame count.
+
+        Args:
+            v (Tensor): Preprocessed crops (B, 1, F, 88, 88).
+
+        Returns:
+            features (Tensor): Refined video features (B, d_model, F).
+        """
         H_v = self.lip_embedding_extractor(v)
         H_v = self.V_TCN(H_v)
         return H_v
 
 
 class Chunk(nn.Module):
-    """Splits audio features into chunks with 50% overlap."""
+    """
+    Split channel-first audio features into half-overlapping chunks.
+    """
 
     def __init__(self, chunk_size: int = 160):
+        """
+        Configure the audio chunk grid.
+
+        Args:
+            chunk_size (int): Frames per chunk; hop size is chunk_size // 2.
+        """
         super().__init__()
         self.chunk_size = chunk_size
         self.hop_size = chunk_size // 2
 
     def forward(self, H_x: torch.Tensor) -> torch.Tensor:
+        """
+        Pad feature boundaries and unfold the temporal axis.
+
+        Args:
+            H_x (Tensor): Audio features (B, D, K).
+
+        Returns:
+            chunks (Tensor): Features (B, D, chunk_size, I).
+        """
         remaining = H_x.size(-1) % self.hop_size
 
         padding_right = 0
@@ -61,14 +120,34 @@ class Chunk(nn.Module):
 
 
 class PositionalEncoding2D(nn.Module):
-    """Apply 2D positional encoding to audio chunks and generate video positional embeddings."""
+    """
+    Encode within-chunk and across-chunk positions with sinusoidal features.
+    """
 
     def __init__(self, d_model: int = 256, chunk_size: int = 160):
+        """
+        Configure the two-dimensional position grid.
+
+        Args:
+            d_model (int): Transformer feature dimension.
+            chunk_size (int): Frames per chunk; hop size is chunk_size // 2.
+        """
         super().__init__()
         self.d_model = d_model
         self.chunk_size = chunk_size
 
     def forward(self, H_x_prime: torch.Tensor):
+        """
+        Add audio positions and expose the matching video-position grid.
+
+        Args:
+            H_x_prime (Tensor): Chunked audio (B, D, chunk_size, I); D is divisible by
+                four.
+
+        Returns:
+            audio (Tensor): Position-encoded chunks with the input shape.
+            video_positions (Tensor): Chunk-position encoding (1, D, I).
+        """
         num_chunks = H_x_prime.size(-1)
         c = torch.arange(1, self.chunk_size + 1, device=H_x_prime.device)
         c = c.view(1, 1, self.chunk_size, 1)
@@ -93,7 +172,9 @@ class PositionalEncoding2D(nn.Module):
 
 
 class IntraTransformer(nn.Module):
-    """Models dependencies within each audio chunk."""
+    """
+    Apply shared Transformer layers along each audio chunk.
+    """
 
     def __init__(
         self,
@@ -104,6 +185,17 @@ class IntraTransformer(nn.Module):
         num_heads: int = 8,
         num_intra_layers: int = 8,
     ):
+        """
+        Configure the intra-chunk attention stack.
+
+        Args:
+            d_ff (int): Transformer feed-forward hidden dimension.
+            dropout (float): Dropout probability in attention and feed-forward layers.
+            bias (bool): Enable bias parameters in the supported layers.
+            d_model (int): Transformer feature dimension.
+            num_heads (int): Number of attention heads.
+            num_intra_layers (int): Number of intra-chunk Transformer layers.
+        """
         super().__init__()
         self.layers = nn.ModuleList(
             [
@@ -122,6 +214,15 @@ class IntraTransformer(nn.Module):
         )
 
     def forward(self, H_x_prime: torch.Tensor) -> torch.Tensor:
+        """
+        Attend along the within-chunk axis.
+
+        Args:
+            H_x_prime (Tensor): Chunked features (B, d_model, chunk_size, I).
+
+        Returns:
+            features (Tensor): Updated chunks with the same shape.
+        """
         B, N, C, num_chunks = H_x_prime.shape
         H_x_double_prime = H_x_prime.permute(0, 3, 2, 1)
         H_x_double_prime = H_x_double_prime.reshape(B * num_chunks, C, N)
@@ -135,7 +236,9 @@ class IntraTransformer(nn.Module):
 
 
 class CrossModalTransformer(nn.Module):
-    """Fuses audio and visual features using cross-attention."""
+    """
+    Fuse speaker video queries with audio keys and values across chunks.
+    """
 
     def __init__(
         self,
@@ -145,6 +248,16 @@ class CrossModalTransformer(nn.Module):
         d_model: int = 256,
         num_heads: int = 8,
     ):
+        """
+        Configure cross-modal attention and its feed-forward path.
+
+        Args:
+            d_ff (int): Transformer feed-forward hidden dimension.
+            dropout (float): Dropout probability in attention and feed-forward layers.
+            bias (bool): Enable bias parameters in the supported layers.
+            d_model (int): Transformer feature dimension.
+            num_heads (int): Number of attention heads.
+        """
         super().__init__()
         self.attention = nn.MultiheadAttention(
             d_model, num_heads, dropout=dropout, bias=bias, batch_first=True
@@ -163,6 +276,16 @@ class CrossModalTransformer(nn.Module):
     def forward(
         self, H_x_double_prime: torch.Tensor, H_v: torch.Tensor
     ) -> torch.Tensor:
+        """
+        Fuse audio and video at matching chunk positions.
+
+        Args:
+            H_x_double_prime (Tensor): Encoded audio (B, D, chunk_size, I).
+            H_v (Tensor): Speaker video features (B, D, I), already temporally aligned.
+
+        Returns:
+            features (Tensor): Fused audio/video features (B, D, chunk_size, I).
+        """
         B, N, C, num_chunks = H_x_double_prime.shape
         audio = H_x_double_prime.permute(0, 2, 3, 1)
         audio = audio.reshape(B * C, num_chunks, N)
@@ -185,7 +308,9 @@ class CrossModalTransformer(nn.Module):
 
 
 class InterTransformer(nn.Module):
-    """Models dependencies across chunks."""
+    """
+    Apply shared Transformer layers across the chunk index.
+    """
 
     def __init__(
         self,
@@ -196,6 +321,17 @@ class InterTransformer(nn.Module):
         num_heads: int = 8,
         num_inter_layers: int = 7,
     ):
+        """
+        Configure the inter-chunk attention stack.
+
+        Args:
+            d_ff (int): Transformer feed-forward hidden dimension.
+            dropout (float): Dropout probability in attention and feed-forward layers.
+            bias (bool): Enable bias parameters in the supported layers.
+            d_model (int): Transformer feature dimension.
+            num_heads (int): Number of attention heads.
+            num_inter_layers (int): Number of inter-chunk Transformer layers.
+        """
         super().__init__()
         self.layers = nn.ModuleList(
             [
@@ -214,6 +350,15 @@ class InterTransformer(nn.Module):
         )
 
     def forward(self, H_f: torch.Tensor) -> torch.Tensor:
+        """
+        Attend along the across-chunk axis.
+
+        Args:
+            H_f (Tensor): Chunked features (B, d_model, chunk_size, I).
+
+        Returns:
+            features (Tensor): Updated chunks with the same shape.
+        """
         B, N, C, num_chunks = H_f.shape
         M_prime = H_f.permute(0, 2, 3, 1)
         M_prime = M_prime.reshape(B * C, num_chunks, N)
@@ -227,7 +372,9 @@ class InterTransformer(nn.Module):
 
 
 class Separator(nn.Module):
-    """Estimates a target speaker mask from audio and visual features."""
+    """
+    Estimate one speaker mask with intra, cross-modal and inter attention.
+    """
 
     def __init__(
         self,
@@ -240,6 +387,19 @@ class Separator(nn.Module):
         num_intra_layers: int = 8,
         num_inter_layers: int = 7,
     ):
+        """
+        Configure the shared separator stacks.
+
+        Args:
+            d_ff (int): Transformer feed-forward hidden dimension.
+            dropout (float): Dropout probability in attention and feed-forward layers.
+            bias (bool): Enable bias parameters in the supported layers.
+            d_model (int): Transformer feature dimension.
+            chunk_size (int): Frames per chunk; hop size is chunk_size // 2.
+            num_heads (int): Number of attention heads.
+            num_intra_layers (int): Number of intra-chunk Transformer layers.
+            num_inter_layers (int): Number of inter-chunk Transformer layers.
+        """
         super().__init__()
         self.positional_encoding = PositionalEncoding2D(d_model, chunk_size)
         self.intra_transformer = IntraTransformer(
@@ -253,24 +413,62 @@ class Separator(nn.Module):
         )
 
     def encode_audio(self, H_x_prime):
+        """
+        Compute the intra-chunk audio representation once for both speakers.
+
+        Args:
+            H_x_prime (Tensor): Position-encoded audio chunks (B, D, chunk_size, I).
+
+        Returns:
+            audio (Tensor): Shared intra-chunk features with the same shape.
+        """
         H_x_double_prime = self.intra_transformer(H_x_prime)
         return H_x_double_prime
 
     def forward(self, H_x_double_prime, H_v):
+        """
+        Apply speaker-conditioned fusion and inter-chunk attention.
+
+        Args:
+            H_x_double_prime (Tensor): Shared audio representation (B, D, chunk_size,
+                I).
+            H_v (Tensor): Aligned speaker video features (B, D, I).
+
+        Returns:
+            mask (Tensor): Sigmoid mask chunks (B, D, chunk_size, I).
+        """
         H_f = self.cross_modal_transformer(H_x_double_prime, H_v)
         M_prime = self.inter_transformer(H_f)
         return torch.sigmoid(M_prime)
 
 
 class OverlapAdd(nn.Module):
-    """Reconstructs a sequence by averaging overlapping chunks and removing padding."""
+    """
+    Average overlapping mask chunks and remove their boundary padding.
+    """
 
     def __init__(self, chunk_size: int = 160):
+        """
+        Configure the overlap-add grid.
+
+        Args:
+            chunk_size (int): Frames per chunk; hop size is chunk_size // 2.
+        """
         super().__init__()
         self.chunk_size = chunk_size
         self.hop_size = chunk_size // 2
 
     def forward(self, M_prime: torch.Tensor, K: int) -> torch.Tensor:
+        """
+        Average overlapping chunks and retain the original audio feature interval.
+
+        Args:
+            M_prime (Tensor): Mask chunks (B, D, chunk_size, I).
+            K (int): Original encoded-audio length.
+
+        Returns:
+            mask (Tensor): Reconstructed mask (B, D, K).
+        """
         B, N, C, num_chunks = M_prime.shape
         padded_length = (num_chunks - 1) * self.hop_size + C
         chunks = M_prime.reshape(B, N * C, num_chunks)
@@ -295,9 +493,19 @@ class OverlapAdd(nn.Module):
 
 
 class AudioDecoder(nn.Module):
-    """Reconstructs an audio waveform from features."""
+    """
+    Decode audio features with a shared linear transposed convolution.
+    """
 
     def __init__(self, bias: bool, d_model: int = 256, encoder_kernel_size: int = 16):
+        """
+        Configure the waveform decoder.
+
+        Args:
+            bias (bool): Enable bias parameters in the supported layers.
+            d_model (int): Transformer feature dimension.
+            encoder_kernel_size (int): Audio encoder/decoder kernel size in samples.
+        """
         super().__init__()
         self.transposed_conv1d = nn.ConvTranspose1d(
             d_model,
@@ -308,26 +516,21 @@ class AudioDecoder(nn.Module):
         )
 
     def forward(self, H_s_hat: torch.Tensor) -> torch.Tensor:
+        """
+        Decode masked audio features without constraining their mean or amplitude.
+
+        Args:
+            H_s_hat (Tensor): Masked audio features (B, d_model, K).
+
+        Returns:
+            audio (Tensor): Waveforms (B, 1, T_out), before caller-side trimming.
+        """
         return self.transposed_conv1d(H_s_hat)
 
 
 class AVSepFormer(nn.Module):
-    """Separate two speakers using audio and visual information.
-
-    The model shares audio representations between speakers and uses
-    speaker-specific visual features to estimate separation masks.
-
-    Args:
-        visual_encoder: Encoder for extracting visual speech features.
-        d_ff: Feed-forward hidden dimension.
-        dropout: Dropout probability.
-        bias: Whether to use bias in supported layers.
-        d_model: Width of the audio and visual features.
-        encoder_kernel_size: Audio encoder kernel size.
-        chunk_size: Audio chunk size.
-        num_intra_layers: Number of intra-chunk Transformer layers.
-        num_inter_layers: Number of inter-chunk Transformer layers.
-        num_heads: Number of attention heads.
+    """
+    Separate two speakers using shared audio representations and ordered mouth videos.
     """
 
     def __init__(
@@ -343,6 +546,21 @@ class AVSepFormer(nn.Module):
         num_inter_layers: int = 7,
         num_heads: int = 8,
     ):
+        """
+        Configure the audio encoder, video encoder, separator and decoder.
+
+        Args:
+            visual_encoder (nn.Module): Shared Lipreading/VTCN video feature encoder.
+            d_ff (int): Transformer feed-forward hidden dimension.
+            dropout (float): Dropout probability in attention and feed-forward layers.
+            bias (bool): Enable bias parameters in the supported layers.
+            d_model (int): Transformer feature dimension.
+            encoder_kernel_size (int): Audio encoder/decoder kernel size in samples.
+            chunk_size (int): Frames per chunk; hop size is chunk_size // 2.
+            num_intra_layers (int): Number of intra-chunk Transformer layers.
+            num_inter_layers (int): Number of inter-chunk Transformer layers.
+            num_heads (int): Number of attention heads.
+        """
         super().__init__()
         self.encoder_kernel_size = encoder_kernel_size
         self.audio_encoder = AudioEncoder(bias, d_model, encoder_kernel_size)
@@ -362,6 +580,19 @@ class AVSepFormer(nn.Module):
         self.audio_decoder = AudioDecoder(bias, d_model, encoder_kernel_size)
 
     def extract_source(self, h, encoded_chunks, video_pos_encoding, mouths, length):
+        """
+        Align one video stream, estimate its mask and decode the target speaker.
+
+        Args:
+            h (Tensor): Original audio features (B, D, K).
+            encoded_chunks (Tensor): Shared intra-chunk representation (B, D, C, I).
+            video_pos_encoding (Tensor): Video-position encoding (1, D, I).
+            mouths (Tensor): Preprocessed target-speaker video (B, 1, F, 88, 88).
+            length (int): Output waveform length in samples.
+
+        Returns:
+            source (Tensor): Target-speaker waveform (B, 1, length).
+        """
         video_features = self.visual_encoder(mouths)
         # Match video frames to audio chunks before adding their positions.
         video_features = F.interpolate(
@@ -380,17 +611,17 @@ class AVSepFormer(nn.Module):
         return source[:, :, :length]
 
     def forward(self, mixture, mouths1, mouths2, **batch):
-        """Separate two speakers conditioned on their lip movements.
+        """
+        Encode audio once and decode the two speaker-conditioned outputs.
 
         Args:
-            mixture: Mixed audio waveform of shape (B, T).
-            mouths1: Video frames of the first speaker.
-            mouths2: Video frames of the second speaker.
-            **batch: Additional unused batch arguments.
+            mixture (Tensor): Mono mixtures (B, T).
+            mouths1 (Tensor): Preprocessed first-speaker crops (B, 1, F, 88, 88).
+            mouths2 (Tensor): Preprocessed second-speaker crops with the same layout.
+            **batch: Additional batch fields, ignored.
 
         Returns:
-            Dictionary containing "predicted_sources", a tensor
-            of shape (B, 2, T).
+            output (dict): predicted_sources (B, 2, T), in the supplied video order.
         """
 
         length = mixture.size(-1)

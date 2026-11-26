@@ -1,3 +1,7 @@
+"""
+Read a custom inference directory with optional references and mouth videos.
+"""
+
 from pathlib import Path
 
 from src.datasets.avss_dataset import AvssDataset
@@ -5,7 +9,22 @@ from src.transforms import MouthsPreprocess, PackSources
 
 
 class CustomDirDataset(AvssDataset):
+    """
+    Read a custom inference directory with optional references and mouth videos.
+    """
+
     def __init__(self, data_dir, mouths=False, transforms=None):
+        """
+        Index audio/mix files in a custom inference directory.
+
+        Args:
+            data_dir (str | Path): Root containing audio/mix, optional audio/s1 and
+                audio/s2,
+                and mouths/<speaker_id>.npz when video is enabled.
+            mouths (bool): Load and preprocess mouth crops.
+            transforms (Callable | None): Additional transforms applied after internal
+                preprocessing.
+        """
         self.data_dir = Path(data_dir)
         self.mouths = mouths
         self.transforms = transforms
@@ -18,6 +37,17 @@ class CustomDirDataset(AvssDataset):
         ]
 
     def __getitem__(self, index):
+        """
+        Load a mixture with references only when both source files are present.
+
+        Args:
+            index (int): Sorted mixture index.
+
+        Returns:
+            sample (dict): Mixture (T,), filename and sample_rate; optional sources (2,
+                T)
+                and preprocessed mouths1/mouths2 (1, F, 88, 88).
+        """
         path = self.data[index]
         mixture, sample_rate = self._read_audio(path)
         item = {

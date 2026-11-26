@@ -1,3 +1,4 @@
+# Audio-only waveform ConvTasNet; temporal convolutions are noncausal.
 _target_: src.model.ConvTasNet
 n_filters: 512
 n_sources: 2

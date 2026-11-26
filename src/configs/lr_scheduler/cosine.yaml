@@ -1,3 +1,4 @@
+# Step once per epoch; T_max is the duration of this cosine stage in epochs.
 _target_: torch.optim.lr_scheduler.CosineAnnealingLR
 T_max: ${trainer.n_epochs}
 eta_min: 1e-5

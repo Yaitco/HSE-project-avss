@@ -1,3 +1,7 @@
+"""
+Construct partition loaders and move batch transforms to the target device.
+"""
+
 from itertools import repeat
 
 from hydra.utils import instantiate
@@ -8,11 +12,13 @@ from src.utils.init_utils import set_worker_seed
 
 def inf_loop(dataloader):
     """
-    Wrapper function for endless dataloader.
-    Used for iteration-based training scheme.
+    Repeat a finite loader indefinitely, starting a new sampler pass each time.
 
     Args:
-        dataloader (DataLoader): classic finite dataloader.
+        dataloader (DataLoader): Finite partition loader.
+
+    Yields:
+        batch (dict): The next collated batch.
     """
     for loader in repeat(dataloader):
         yield from loader
@@ -20,21 +26,12 @@ def inf_loop(dataloader):
 
 def move_batch_transforms_to_device(batch_transforms, device):
     """
-    Move batch_transforms to device.
-
-    Notice that batch transforms are applied on the batch
-    that may be on GPU. Therefore, it is required to put
-    batch transforms on the device. We do it here.
-
-    Batch transforms are required to be an instance of nn.Module.
-    If several transforms are applied sequentially, use nn.Sequential
-    in the config (not torchvision.Compose).
+    Move each configured tensor transform to the model device in place.
 
     Args:
-        batch_transforms (dict[Callable] | None): transforms that
-            should be applied on the whole batch. Depend on the
-            tensor name.
-        device (str): device to use for batch transforms.
+        batch_transforms (dict): Partition-to-field mappings of nn.Module transforms or
+            None.
+        device (str | torch.device): Target device.
     """
     for transform_type in batch_transforms.keys():
         transforms = batch_transforms.get(transform_type)
@@ -45,18 +42,18 @@ def move_batch_transforms_to_device(batch_transforms, device):
 
 def get_dataloaders(config, device):
     """
-    Create dataloaders for each of the dataset partitions.
-    Also creates instance and batch transforms.
+    Instantiate datasets, source-pair samplers and collated partition loaders.
+
+    Training loaders drop incomplete batches. Only training without a custom
+    sampler uses shuffle; evaluation preserves the dataset order.
 
     Args:
-        config (DictConfig): hydra experiment config.
-        device (str): device to use for batch transforms.
+        config (DictConfig): Dataset, sampler, DataLoader and transform configuration.
+        device (str | torch.device): Device for batch transforms.
+
     Returns:
-        dataloaders (dict[DataLoader]): dict containing dataloader for a
-            partition defined by key.
-        batch_transforms (dict[Callable] | None): transforms that
-            should be applied on the whole batch. Depend on the
-            tensor name.
+        dataloaders (dict[str, DataLoader]): One loader per configured partition.
+        batch_transforms (dict): Instantiated device-side transforms.
     """
     # transforms or augmentations init
     batch_transforms = instantiate(config.transforms.batch_transforms)

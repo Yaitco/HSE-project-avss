@@ -1,4 +1,6 @@
-"""Audio-visual ConvTasNet with its fusion and separator blocks."""
+"""
+ConvTasNet with shared video features fused before temporal separation.
+"""
 
 import torch
 import torch.nn.functional as F
@@ -9,13 +11,8 @@ from src.model.video_encoder import VideoEncoder
 
 
 class AVFusion(nn.Module):
-    """Fuse aligned clips before the separator's TCN.
-
-    audio_features: [B, audio_channels, K], after audio normalization/projection.
-    video1/video2: [B, video_channels, F], produced by the shared VideoEncoder.
-    Output: [B, audio_channels, K], ready for the existing TCN blocks.
-    Inputs describe the same time interval and are on the same device.
-    This first version assumes full-length clips without temporal padding.
+    """
+    Project two video streams and fuse them with the audio residual stream.
     """
 
     def __init__(
@@ -24,6 +21,14 @@ class AVFusion(nn.Module):
         video_channels: int = 512,
         video_projection_channels: int = 64,
     ):
+        """
+        Configure the video projections and audio/video fusion.
+
+        Args:
+            audio_channels (int): Number of audio feature channels.
+            video_channels (int): Number of input video feature channels.
+            video_projection_channels (int): Projected video channels per source.
+        """
         super().__init__()
         self.audio_channels = audio_channels
         self.video_channels = video_channels
@@ -47,6 +52,17 @@ class AVFusion(nn.Module):
         video1: torch.Tensor,
         video2: torch.Tensor,
     ) -> torch.Tensor:
+        """
+        Interpolate projected video features to the audio frame grid and concatenate.
+
+        Args:
+            audio_features (Tensor): Audio features (B, audio_channels, K).
+            video1 (Tensor): First-speaker features (B, video_channels, F1).
+            video2 (Tensor): Second-speaker features (B, video_channels, F2).
+
+        Returns:
+            fused (Tensor): Audio/video features (B, audio_channels, K).
+        """
         K = audio_features.shape[-1]
 
         video1 = self.conv1(video1)
@@ -60,11 +76,8 @@ class AVFusion(nn.Module):
 
 
 class AVSeparator(Separator):
-    """Predict two masks from audio features and two speakers' video features.
-
-    Inherit gln, conv1, blockss, prelu, conv2, activation and skip_channels.
-    Fusion belongs after conv1(gln(audio)) and before the first TCN block.
-    VideoEncoder belongs to the enclosing AVConvTasNet, not this module.
+    """
+    Predict ordered source masks after audio/video fusion and temporal processing.
     """
 
     def __init__(
@@ -80,6 +93,22 @@ class AVSeparator(Separator):
         video_channels: int = 512,
         video_projection_channels: int = 64,
     ):
+        """
+        Configure fusion and the inherited ConvTasNet separator.
+
+        Args:
+            n_filters (int): Number of learned audio feature channels.
+            n_sources (int): Number of separated sources.
+            bottleneck_channels (int): Width of the separator residual stream.
+            hidden_channels (int): Width of the depthwise-convolution stream.
+            skip_channels (int): Width of the accumulated skip features.
+            kernel_size (int): Temporal convolution kernel size.
+            blocks_per_repeat (int): Temporal blocks per repeat, with increasing
+                dilation.
+            n_repeats (int): Number of temporal-block repeats.
+            video_channels (int): Number of input video feature channels.
+            video_projection_channels (int): Projected video channels per source.
+        """
         assert n_sources == 2, "This fusion interface accepts exactly two videos"
         super().__init__(
             n_filters,
@@ -102,10 +131,16 @@ class AVSeparator(Separator):
         video1: torch.Tensor,
         video2: torch.Tensor,
     ) -> torch.Tensor:
-        """[B, N, K], [B, V, F1], [B, V, F2] -> masks [B, 2, N, K].
+        """
+        Predict masks in the same source order as the supplied videos.
 
-        Return masks only. The enclosing model applies them to the original
-        encoded_audio, decodes the masked features and trims the waveforms.
+        Args:
+            encoded_audio (Tensor): Encoder features (B, n_filters, K).
+            video1 (Tensor): First-speaker video features (B, video_channels, F1).
+            video2 (Tensor): Second-speaker video features (B, video_channels, F2).
+
+        Returns:
+            masks (Tensor): Source masks (B, 2, n_filters, K).
         """
         B, N, K = encoded_audio.shape
         audio = self.conv1(self.gln(encoded_audio))
@@ -123,12 +158,8 @@ class AVSeparator(Separator):
 
 
 class AVConvTasNet(nn.Module):
-    """Separate a mixture using mouth crops for both speakers.
-
-    mixture: [B, T]; mouths1/mouths2: [B, 1, F, 88, 88], preprocessed floats.
-    Output: {'predicted_sources': [B, 2, T]}.
-    Supply one VideoEncoder with its pretrained extractor already loaded;
-    reuse this same instance for both speakers. Start with freeze=True.
+    """
+    Separate two speakers using their mouth videos and shared video-encoder weights.
     """
 
     def __init__(
@@ -147,6 +178,27 @@ class AVConvTasNet(nn.Module):
         video_channels: int = 512,
         video_projection_channels: int = 64,
     ):
+        """
+        Configure the audio pathway and shared video encoder.
+
+        Args:
+            video_encoder (nn.Module): Shared extractor producing video features (B,
+                512, F).
+            n_filters (int): Number of learned audio feature channels.
+            n_sources (int): Number of separated sources.
+            encoder_kernel_size (int): Audio encoder/decoder kernel size in samples.
+            encoder_stride (int): Audio encoder/decoder stride in samples.
+            bottleneck_channels (int): Width of the separator residual stream.
+            hidden_channels (int): Width of the depthwise-convolution stream.
+            skip_channels (int): Width of the accumulated skip features.
+            tcn_kernel_size (int): Odd kernel size of the temporal depthwise
+                convolutions.
+            blocks_per_repeat (int): Temporal blocks per repeat, with increasing
+                dilation.
+            n_repeats (int): Number of temporal-block repeats.
+            video_channels (int): Number of input video feature channels.
+            video_projection_channels (int): Projected video channels per source.
+        """
         super().__init__()
         self.encoder_kernel_size = encoder_kernel_size
         self.encoder_stride = encoder_stride
@@ -180,11 +232,18 @@ class AVConvTasNet(nn.Module):
         mouths2: torch.Tensor,
         **batch,
     ) -> dict:
-        """Compose the modules while preserving the Trainer's dict interface.
+        """
+        Pad and encode audio, extract video features and decode ordered sources.
 
-        Padding follows ConvTasNet.forward. Video lengths count frames, not
-        audio samples; the current fixed-length clips use VideoEncoder defaults.
-        AVFusion handles video-to-audio temporal interpolation internally.
+        Args:
+            mixture (Tensor): Mono mixtures (B, T).
+            mouths1 (Tensor): Preprocessed first-speaker crops (B, 1, F, 88, 88).
+            mouths2 (Tensor): Preprocessed second-speaker crops with the same layout.
+            **batch: Additional batch fields, ignored.
+
+        Returns:
+            output (dict): predicted_sources (B, 2, T), aligned with mouths1 and
+                mouths2.
         """
         B, T = mixture.shape
         encoder_kernel_size = self.encoder_kernel_size

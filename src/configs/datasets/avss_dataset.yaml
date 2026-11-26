@@ -1,3 +1,4 @@
+# Static audio triplets; dataset defaults select the local dla_dataset root.
 train:
   _target_: src.datasets.avss_dataset.AvssDataset
   split: train

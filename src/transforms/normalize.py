@@ -1,11 +1,14 @@
+"""
+Fixed affine normalization for tensor inputs.
+"""
+
 import torch
 from torch import nn
 
 
 class Normalize1D(nn.Module):
     """
-    Batch-version of Normalize for 1D Input.
-    Used as an example of a batch transform.
+    Normalize tensor values using fixed mean and standard deviation.
     """
 
     def __init__(self, mean, std):

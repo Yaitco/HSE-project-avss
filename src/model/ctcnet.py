@@ -1,9 +1,19 @@
+"""
+CTCNet-style STFT separation with shared fusion and waveform/spectral refinement.
+
+Audio is (B, T), speaker features are (B, 2, 512, V), and outputs are (B, 2, T).
+Refinement tensors fold batch and speaker axes in sample-major order (B * 2).
+"""
+
 import torch
 import torch.nn.functional as F
 from torch import nn
 
 
 class TemporalPyramid(nn.Module):
+    """
+    Exchange information across temporal scales and add the merged residual.
+    """
 
     def __init__(
         self,
@@ -13,10 +23,32 @@ class TemporalPyramid(nn.Module):
         neighbor_kernel_size=5,
         norm_layer=nn.Identity,
     ):
+        """
+        Configure the temporal scales, neighboring paths and normalization.
+
+        Args:
+            channels (int): Number of feature channels.
+            n_levels (int): Number of temporal pyramid scales.
+            level_kernel_size (int): Depthwise kernel size within each pyramid level.
+            neighbor_kernel_size (int): Kernel size for downsampling adjacent-level
+                features.
+            norm_layer (Callable): Construct a normalization layer from its channel
+                count.
+        """
         super().__init__()
         self.channels = channels
 
         def make_level(kernel_size, stride):
+            """
+            Build a depthwise temporal convolution and its normalization.
+
+            Args:
+                kernel_size (int): Convolution kernel size.
+                stride (int): Temporal stride.
+
+            Returns:
+                level (nn.Sequential): Shape-preserving or downsampling temporal stage.
+            """
             conv = nn.Conv1d(
                 channels,
                 channels,
@@ -49,6 +81,15 @@ class TemporalPyramid(nn.Module):
         )
 
     def forward(self, x):
+        """
+        Merge neighboring pyramid scales and restore the input temporal resolution.
+
+        Args:
+            x (Tensor): Features (B, channels, K).
+
+        Returns:
+            features (Tensor): Residually updated features with the same shape.
+        """
         levels = [self.input_level(x)]
         for down in self.down_layers:
             levels.append(down(levels[-1]))
@@ -68,8 +109,19 @@ class TemporalPyramid(nn.Module):
 
 
 class AVFusionCycle(nn.Module):
+    """
+    Update audio and video streams with shared multi-scale bidirectional fusion.
+    """
 
     def __init__(self, audio_channels, video_channels=64, n_levels=5):
+        """
+        Configure the audio/video pyramids and fusion projections.
+
+        Args:
+            audio_channels (int): Number of audio feature channels.
+            video_channels (int): Number of input video feature channels.
+            n_levels (int): Number of temporal pyramid scales.
+        """
         super().__init__()
         audio = TemporalPyramid(
             audio_channels,
@@ -99,6 +151,17 @@ class AVFusionCycle(nn.Module):
         )
 
     def forward(self, audio, video):
+        """
+        Exchange aligned audio/video pyramid features at each stream resolution.
+
+        Args:
+            audio (Tensor): Audio features (B, audio_channels, K).
+            video (Tensor): Video features (B, video_channels, V).
+
+        Returns:
+            audio (Tensor): Updated audio features with their original shape.
+            video (Tensor): Updated video features with their original shape.
+        """
         a = self.audio_to_fusion(self.audio_pyramid(audio))
         v = self.video_to_fusion(self.video_pyramid(video))
         video_at_audio = F.interpolate(v, size=a.shape[-1])
@@ -109,8 +172,21 @@ class AVFusionCycle(nn.Module):
 
 
 class SpeakerSeparator(nn.Module):
+    """
+    Produce speaker-conditioned features with recurrent shared fusion and audio-only
+    passes.
+    """
 
     def __init__(self, n_filters, n_cycles=2, n_audio_cycles=1):
+        """
+        Configure the shared fusion cycle and feedback projections.
+
+        Args:
+            n_filters (int): Number of learned audio feature channels.
+            n_cycles (int): Number of passes through the shared audio-visual fusion
+                cycle.
+            n_audio_cycles (int): Audio-only pyramid passes after audio-visual fusion.
+        """
         super().__init__()
         self.n_filters = n_filters
         self.n_cycles = n_cycles
@@ -126,6 +202,17 @@ class SpeakerSeparator(nn.Module):
         )
 
     def forward(self, encoded_audio, video_features):
+        """
+        Run shared fusion cycles followed by shared audio-only refinement passes.
+
+        Args:
+            encoded_audio (Tensor): Audio features (B, n_filters, K).
+            video_features (Tensor): Target-speaker video features (B, 512, V).
+
+        Returns:
+            features (Tensor): Nonnegative speaker-conditioned features (B, n_filters,
+                K).
+        """
         audio_initial = encoded_audio
         video_initial = self.video_proj(video_features)
         audio, video = (audio_initial, video_initial)
@@ -142,6 +229,16 @@ class SpeakerSeparator(nn.Module):
 
 
 def phase_differences(spectrum):
+    """
+    Encode adjacent-frame and adjacent-bin phase differences.
+
+    Args:
+        spectrum (Tensor): Complex spectrum with trailing dimensions (F, K).
+
+    Returns:
+        cues (Tensor): Real/imaginary temporal and frequency differences, shaped (...,
+            4, F, K).
+    """
     unit = spectrum / spectrum.abs().clamp_min(0.0001)
     temporal = F.pad(unit[..., 1:] * unit[..., :-1].conj(), (1, 0))
     spectral = F.pad(unit[..., 1:, :] * unit[..., :-1, :].conj(), (0, 0, 1, 0))
@@ -151,6 +248,10 @@ def phase_differences(spectrum):
 
 
 class FullbandRefinement(nn.Module):
+    """
+    Predict mixture-consistent spectral corrections with audio/video-guided axial
+    attention.
+    """
 
     def __init__(
         self,
@@ -162,6 +263,21 @@ class FullbandRefinement(nn.Module):
         max_bins=None,
         compare_video=False,
     ):
+        """
+        Configure the spectral grid and audio/video-guided refinement.
+
+        Args:
+            audio_channels (int): Number of audio feature channels.
+            axial_attention (Callable): Construct a time/frequency attention block.
+            estimate_features (Callable): Build real-valued mixture/estimate spectral
+                cues.
+            fft_size (int): FFT size in samples for this refinement stage.
+            hop_length (int): STFT hop length in samples.
+            max_bins (int | None): Number of low-frequency bins to refine; None uses all
+                bins.
+            compare_video (bool): Attend to both speakers with learned video-role
+                embeddings.
+        """
         super().__init__()
         channels = 96
         self.estimate_features = estimate_features
@@ -201,6 +317,15 @@ class FullbandRefinement(nn.Module):
         nn.init.zeros_(self.local[-1].bias)
 
     def transform(self, waveform):
+        """
+        Compute this stage's centered complex STFT.
+
+        Args:
+            waveform (Tensor): Waveforms (B, T).
+
+        Returns:
+            spectrum (Tensor): Complex spectra (B, fft_size // 2 + 1, K).
+        """
         return torch.stft(
             waveform.float(),
             self.fft_size,
@@ -210,6 +335,16 @@ class FullbandRefinement(nn.Module):
         )
 
     def attend_to_faces(self, context, projected_video):
+        """
+        Attend to nearby frames from both speakers with learned role embeddings.
+
+        Args:
+            context (Tensor): Folded speaker context (B * 2, D, F, K).
+            projected_video (Tensor): Folded video features (B * 2, D, V).
+
+        Returns:
+            context (Tensor): Video-conditioned context with the original shape.
+        """
         n, channels, bands, frames = context.shape
         faces = projected_video.transpose(1, 2)
         other = faces.unflatten(0, (-1, 2)).flip(1).flatten(0, 1)
@@ -232,6 +367,18 @@ class FullbandRefinement(nn.Module):
         )
 
     def forward(self, mixture, prediction, audio, video):
+        """
+        Add a zero-sum waveform correction from the selected spectral band.
+
+        Args:
+            mixture (Tensor): Waveform mixtures (B, T).
+            prediction (Tensor): Current source waveforms (B, 2, T).
+            audio (Tensor): Folded conditioned features (B * 2, audio_channels, K).
+            video (Tensor): Folded video features (B * 2, 512, V).
+
+        Returns:
+            prediction (Tensor): Refined source waveforms (B, 2, T).
+        """
         batch, length = mixture.shape
         full_mix = self.transform(mixture)
         mix = full_mix[:, : self.max_bins]
@@ -285,8 +432,17 @@ class FullbandRefinement(nn.Module):
 
 
 class WaveRefinement(nn.Module):
+    """
+    Predict zero-sum waveform corrections from conditioned audio features.
+    """
 
     def __init__(self, width):
+        """
+        Configure the learned waveform correction filterbank.
+
+        Args:
+            width (int): Number of conditioning audio feature channels.
+        """
         super().__init__()
         channels = 128
         self.encoder = nn.Conv1d(1, channels, 512, stride=128, padding=256, bias=False)
@@ -297,6 +453,16 @@ class WaveRefinement(nn.Module):
         nn.init.zeros_(self.decoder.weight)
 
     def forward(self, features, mixture):
+        """
+        Decode antisymmetric corrections using the learned waveform filterbank.
+
+        Args:
+            features (Tensor): Folded conditioned features (B * 2, width, K).
+            mixture (Tensor): Waveform mixtures (B, T).
+
+        Returns:
+            delta (Tensor): Corrections (B, 2, T) whose sum over sources is zero.
+        """
         batch, length = mixture.shape
         latents = self.encoder(mixture[:, None]).repeat_interleave(2, 0)
         masked = latents * self.masks(features).tanh()
@@ -309,6 +475,17 @@ class WaveRefinement(nn.Module):
 
 
 def estimate_features(mixture, estimate):
+    """
+    Build mixture magnitude and paired estimate-ratio cues.
+
+    Args:
+        mixture (Tensor): Complex mixture spectrum (B, F, K).
+        estimate (Tensor): Complex source spectra (B, 2, F, K).
+
+    Returns:
+        cues (Tensor): Real-valued mixture, target and other-speaker cues (B * 2, 7, F,
+            K).
+    """
     mag = mixture.abs()
     estimated = estimate.abs().log1p()
     floor = mag.mean(dim=(-1, -2), keepdim=True) * 0.05 + 1e-05
@@ -323,8 +500,17 @@ def estimate_features(mixture, estimate):
 
 
 class AxialAttention(nn.Module):
+    """
+    Apply separate Transformer attention along time and frequency axes.
+    """
 
     def __init__(self, channels):
+        """
+        Configure the time and frequency attention layers.
+
+        Args:
+            channels (int): Number of feature channels.
+        """
         super().__init__()
         self.time = nn.TransformerEncoderLayer(
             channels, 4, channels * 2, dropout=0, batch_first=True, norm_first=True
@@ -334,6 +520,15 @@ class AxialAttention(nn.Module):
         )
 
     def forward(self, x):
+        """
+        Apply temporal attention per band, then frequency attention per frame.
+
+        Args:
+            x (Tensor): Spectral features (B, channels, F, K).
+
+        Returns:
+            features (Tensor): Updated spectral features with the same shape.
+        """
         b, c, f, t = x.shape
         x = self.time(x.permute(0, 2, 3, 1).reshape(b * f, t, c)).reshape(b, f, t, c)
         x = self.frequency(x.transpose(1, 2).reshape(b * t, f, c)).reshape(b, t, f, c)
@@ -341,11 +536,31 @@ class AxialAttention(nn.Module):
 
 
 class ContextualEstimate(nn.Module):
+    """
+    Refine spectral estimates with multi-scale features and audio/video context.
+    """
 
     def __init__(self, width):
+        """
+        Configure the contextual spectral correction network.
+
+        Args:
+            width (int): Number of conditioning audio feature channels.
+        """
         super().__init__()
 
         def block(a, b, kernel=3):
+            """
+            Build a pointwise/depthwise spectral block with GroupNorm and SiLU.
+
+            Args:
+                a (int): Input channels.
+                b (int): Output channels.
+                kernel (int): Depthwise two-dimensional kernel size.
+
+            Returns:
+                block (nn.Sequential): Spectral feature block.
+            """
             return nn.Sequential(
                 nn.Conv2d(a, b, 1),
                 nn.GroupNorm(1, b),
@@ -379,6 +594,23 @@ class ContextualEstimate(nn.Module):
         mid_context=None,
         temporal=None,
     ):
+        """
+        Predict complex zero-sum corrections using spectral and cross-modal context.
+
+        Args:
+            mixture (Tensor): Complex mixture spectrum (B, F, K).
+            estimate (Tensor): Current complex estimates (B, 2, F, K).
+            audio (Tensor): Folded audio features (B * 2, width, K_audio).
+            video (Tensor): Folded video features (B * 2, 512, V).
+            phase (Tensor | None): Optional phase cues (B, 5, F, K).
+            mid_context (Callable | None): Optional quarter-resolution conditioning
+                block.
+            temporal (tuple[Tensor] | None): Optional fine, quarter and coarse temporal
+                guides.
+
+        Returns:
+            correction (Tensor): Complex spectral corrections (B, 2, F, K).
+        """
         fine = self.fine(estimate_features(mixture, estimate))
         if phase is not None:
             fine = fine + self.phase(phase.repeat_interleave(2, 0))
@@ -415,11 +647,27 @@ class ContextualEstimate(nn.Module):
 
 
 class EstimateRefinement(nn.Module):
+    """
+    Estimate local spectral corrections from the mixture and both source estimates.
+    """
 
     def __init__(self):
+        """
+        Configure the local spectral correction network.
+        """
         super().__init__()
 
         def block(a, b):
+            """
+            Build a pointwise/depthwise spectral block with GroupNorm and SiLU.
+
+            Args:
+                a (int): Input channels.
+                b (int): Output channels.
+
+            Returns:
+                block (nn.Sequential): Spectral feature block.
+            """
             return nn.Sequential(
                 nn.Conv2d(a, b, 1),
                 nn.GroupNorm(1, b),
@@ -438,6 +686,16 @@ class EstimateRefinement(nn.Module):
         nn.init.zeros_(self.head.bias)
 
     def forward(self, mixture, estimate):
+        """
+        Predict local complex corrections with zero sum over speakers.
+
+        Args:
+            mixture (Tensor): Complex mixture spectrum (B, F, K).
+            estimate (Tensor): Current complex source spectra (B, 2, F, K).
+
+        Returns:
+            correction (Tensor): Complex spectral corrections (B, 2, F, K).
+        """
         fine = self.fine(estimate_features(mixture, estimate))
         mid = self.middle(F.avg_pool2d(fine, 2, ceil_mode=True))
         deep = self.deep(F.avg_pool2d(mid, 2, ceil_mode=True))
@@ -455,6 +713,12 @@ class EstimateRefinement(nn.Module):
 
 
 class CTCNet(nn.Module):
+    """
+    Separate two speakers with STFT masks and learned waveform/spectral refinement.
+
+    The 512-point STFT uses a hop of 128 samples. A shared frozen Lipreading
+    extractor supplies video features; paired outputs preserve speaker order.
+    """
 
     def __init__(
         self,
@@ -465,6 +729,21 @@ class CTCNet(nn.Module):
         n_cycles=2,
         n_audio_cycles=5,
     ):
+        """
+        Configure the shared separator, STFT projections and refinement stages.
+
+        Args:
+            video_encoder (nn.Module): Shared pretrained video extractor; always frozen
+                by this model.
+            n_filters (int): Number of learned audio feature channels.
+            encoder_kernel_size (int): Legacy waveform-kernel metadata; the STFT size
+                remains 512.
+            encoder_stride (int): Legacy waveform-stride metadata; the STFT hop remains
+                128.
+            n_cycles (int): Number of passes through the shared audio-visual fusion
+                cycle.
+            n_audio_cycles (int): Audio-only pyramid passes after audio-visual fusion.
+        """
         super().__init__()
         self.n_filters = n_filters
         self.encoder_kernel_size = encoder_kernel_size
@@ -524,6 +803,15 @@ class CTCNet(nn.Module):
         self.latest_real_mask = None
 
     def stft(self, waveform):
+        """
+        Compute the shared 512-point, hop-128 centered STFT in float32.
+
+        Args:
+            waveform (Tensor): Waveforms (B, T).
+
+        Returns:
+            spectrum (Tensor): Complex spectra (B, 257, K).
+        """
         return torch.stft(
             waveform.float(),
             n_fft=512,
@@ -533,6 +821,16 @@ class CTCNet(nn.Module):
         )
 
     def context_phase(self, spectrum, mixture):
+        """
+        Build phase differences and aligned 1024-point magnitude context.
+
+        Args:
+            spectrum (Tensor): Complex 512-point mixture STFT (B, 257, K).
+            mixture (Tensor): Mixture waveforms (B, T).
+
+        Returns:
+            context (Tensor): Real-valued context (B, 5, 257, K).
+        """
         unit = spectrum / spectrum.abs().clamp_min(0.0001)
         time = F.pad(unit[..., 1:] * unit[..., :-1].conj(), (1, 0))
         frequency = F.pad(unit[..., 1:, :] * unit[..., :-1, :].conj(), (0, 0, 1, 0))
@@ -552,6 +850,18 @@ class CTCNet(nn.Module):
         )
 
     def _separate(self, mixture, video, audio_cycles=None):
+        """
+        Estimate paired complex masks and apply all waveform/spectral refinement stages.
+
+        Args:
+            mixture (Tensor): Mono mixtures (B, T).
+            video (Tensor): Paired speaker features (B, 2, 512, V).
+            audio_cycles (int | None): Temporary override of audio-only passes; restored
+                afterward.
+
+        Returns:
+            sources (Tensor): Separated waveforms (B, 2, T), in video order.
+        """
         B, T = mixture.shape
         m = self
         temporal = None
@@ -633,6 +943,18 @@ class CTCNet(nn.Module):
         return result
 
     def refine_low_band(self, mixture, result, audio, video):
+        """
+        Add a tapered low-frequency correction using a 1024-point STFT.
+
+        Args:
+            mixture (Tensor): Mixture waveforms (B, T).
+            result (Tensor): Current source waveforms (B, 2, T).
+            audio (Tensor): Folded conditioned audio features (B * 2, n_filters, K).
+            video (Tensor): Folded video features (B * 2, 512, V).
+
+        Returns:
+            result (Tensor): Refined waveforms (B, 2, T).
+        """
         window = self.context_window
         bins = len(self.low_band_taper)
         full_mix = torch.stft(
@@ -664,6 +986,17 @@ class CTCNet(nn.Module):
         return result + residual.reshape_as(result)
 
     def auxiliary_loss(self, target):
+        """
+        Compare the latest real masks to source magnitude proportions.
+
+        Requires a preceding forward call on the same batch.
+
+        Args:
+            target (Tensor): Reference source waveforms (B, 2, T).
+
+        Returns:
+            loss (Tensor): Scalar magnitude-weighted mask error.
+        """
         with torch.no_grad():
             magnitude = (
                 self.stft(target.flatten(0, 1)).abs().reshape_as(self.latest_real_mask)
@@ -676,11 +1009,33 @@ class CTCNet(nn.Module):
         ).mean() / weight.mean().clamp_min(1e-07)
 
     def train(self, mode=True):
+        """
+        Set model mode while keeping the shared video encoder frozen in eval mode.
+
+        Args:
+            mode (bool): Requested training mode.
+
+        Returns:
+            model (CTCNet): This module.
+        """
         super().train(mode)
         self.video_encoder.eval()
         return self
 
     def load_state_dict(self, state_dict, strict=True, assign=False):
+        """
+        Load model weights, supplying the current frozen video weights if omitted.
+
+        Args:
+            state_dict (dict): Separation checkpoint weights, optionally without
+                video_encoder keys.
+            strict (bool): Require matching keys after frozen extractor weights are
+                supplied.
+            assign (bool): Forward the tensor-assignment option to nn.Module.
+
+        Returns:
+            result (NamedTuple): Missing and unexpected keys returned by nn.Module.
+        """
         if not any((key.startswith("video_encoder.") for key in state_dict)):
             state_dict = state_dict.copy()
             state_dict.update(
@@ -694,6 +1049,25 @@ class CTCNet(nn.Module):
     def forward(
         self, mixture, mouths1=None, mouths2=None, video_features=None, **batch
     ):
+        """
+        Separate two sources using mouth videos or precomputed video features.
+
+        Extracted video features are rounded through float16 before separation, matching
+        the feature-cache precision used during training.
+
+        Args:
+            mixture (Tensor): Mono mixtures (B, T).
+            mouths1 (Tensor | None): Normalized first-speaker crops (B, 1, V, 88, 88).
+            mouths2 (Tensor | None): Normalized second-speaker crops with the same
+                layout.
+            video_features (Tensor | None): Paired features (B, 2, 512, V); bypass the
+                extractor.
+            **batch: Additional batch fields, ignored.
+
+        Returns:
+            output (dict): predicted_sources (B, 2, T), aligned with the supplied
+                videos.
+        """
         if video_features is None:
             if mouths1 is None or mouths2 is None:
                 raise ValueError("Provide mouths1 and mouths2, or video_features")

@@ -1,3 +1,4 @@
+# Train STFT/refinement CTCNet with paired videos; val.max_examples limits validation only.
 defaults:
   - model: ctcnet
   - writer: cometml

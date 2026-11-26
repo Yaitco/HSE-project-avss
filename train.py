@@ -1,3 +1,7 @@
+"""
+Hydra entry point for training, Comet logging and validation.
+"""
+
 import warnings
 
 import hydra
@@ -12,15 +16,16 @@ from src.utils.init_utils import set_random_seed, setup_saving_and_logging
 warnings.filterwarnings("ignore", category=UserWarning)
 
 
-@hydra.main(version_base=None, config_path="src/configs", config_name="baseline")
+@hydra.main(version_base=None, config_path="src/configs", config_name="conv_tasnet")
 def main(config):
     """
-    Main script for training. Instantiates the model, optimizer, scheduler,
-    metrics, logger, writer, and dataloaders. Runs Trainer to train and
-    evaluate the model.
+    Instantiate a training experiment, profile the model and run its epoch loop.
+
+    Optional compilation is enabled after initial performance measurements.
+    Checkpoint restoration is handled by Trainer during initialization.
 
     Args:
-        config (DictConfig): hydra experiment config.
+        config (DictConfig): Training configuration selected through Hydra.
     """
     set_random_seed(config.trainer.seed)
 

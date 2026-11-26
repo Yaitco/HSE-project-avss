@@ -1,3 +1,7 @@
+"""
+Float32 SI-SNR training loss with optional permutation-invariant source matching.
+"""
+
 from itertools import permutations
 import torch
 from torch import nn
@@ -5,23 +9,38 @@ from torch import nn
 
 class PITSISNRi(nn.Module):
     """
-    Calculate negative SI-SNR loss with optional PIT.
+    Minimize negative mean SI-SNR with optional source permutations.
 
-    Args:
-        eps (float): Small constant for numerical stability.
-        max_si_snr (float | None): Upper limit for SI-SNR in dB.
-            None disables clipping.
-        pit (bool): If True, choose the best source permutation.
-            If False, match predictions and targets by source index.
+    Despite the class name, the loss does not subtract a mixture baseline. Inputs
+    are centered over time; lengths are not masked, so use aligned fixed-length audio.
     """
 
     def __init__(self, eps: float = 1e-8, max_si_snr=None, pit=False) -> None:
+        """
+        Configure numerical stabilization, score clipping and source matching.
+
+        Args:
+            eps (float): Stabilizer for energy ratios.
+            max_si_snr (float | None): Optional per-source score cap in dB.
+            pit (bool): Select the best reference permutation per mixture; False
+                preserves source order.
+        """
         super().__init__()
         self.eps = eps
         self.max_si_snr = max_si_snr
         self.pit = pit
 
     def si_snr(self, s_hat: torch.Tensor, s: torch.Tensor) -> torch.Tensor:
+        """
+        Compute mean-centered SI-SNR in float32.
+
+        Args:
+            s_hat (Tensor): Predicted waveforms (..., T).
+            s (Tensor): Broadcast-compatible reference waveforms (..., T).
+
+        Returns:
+            scores (Tensor): SI-SNR in dB over the leading dimensions.
+        """
         s_hat = s_hat.float()
         s = s.to(device=s_hat.device, dtype=torch.float32)
 
@@ -40,6 +59,17 @@ class PITSISNRi(nn.Module):
     def forward(
         self, predicted_sources: torch.Tensor, sources: torch.Tensor, **batch
     ) -> dict[str, torch.Tensor]:
+        """
+        Average source scores and negate them for minimization.
+
+        Args:
+            predicted_sources (Tensor): Predicted sources (B, C, T).
+            sources (Tensor): Aligned reference sources (B, C, T).
+            **batch: Additional batch fields, ignored.
+
+        Returns:
+            losses (dict): Scalar loss under the loss key.
+        """
         s_hat = predicted_sources
         s = sources.to(device=s_hat.device)
 

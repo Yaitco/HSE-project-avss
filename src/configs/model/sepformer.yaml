@@ -1,3 +1,4 @@
+# Audio-only dual-path attention; num_layers applies to both intra and inter stacks.
 _target_: src.model.SepFormer
 n_feats: 256
 d_model: 256

@@ -1,3 +1,5 @@
+# STFT/refinement CTCNet; encoder_kernel_size and encoder_stride are legacy metadata.
+# repo_dir and checkpoint_path must locate the separately loaded frozen Lipreading weights.
 _target_: src.model.CTCNet
 n_filters: 512
 encoder_kernel_size: 21

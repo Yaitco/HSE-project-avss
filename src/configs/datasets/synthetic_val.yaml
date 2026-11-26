@@ -1,3 +1,4 @@
+# Evaluate stored synthetic mixtures and references without training augmentations.
 synthetic_val:
   _target_: src.datasets.avss_dataset.AvssDataset
   split: synthetic_val

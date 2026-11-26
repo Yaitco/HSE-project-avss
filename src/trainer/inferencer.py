@@ -1,3 +1,7 @@
+"""
+Reference-optional separation inference, metric evaluation and audio export.
+"""
+
 from pathlib import Path
 
 import torch
@@ -11,11 +15,8 @@ from src.trainer.base_trainer import BaseTrainer
 
 class Inferencer(BaseTrainer):
     """
-    Inferencer (Like Trainer but for Inference) class
-
-    The class is used to process data without
-    the need of optimizers, writers, etc.
-    Required to evaluate the model on the dataset, save predictions, etc.
+    Evaluate dataset partitions and optionally save separated audio without an
+    optimizer.
     """
 
     def __init__(
@@ -30,26 +31,19 @@ class Inferencer(BaseTrainer):
         skip_model_load=False,
     ):
         """
-        Initialize the Inferencer.
+        Configure evaluation, optional export and checkpoint loading.
 
         Args:
-            model (nn.Module): PyTorch model.
-            config (DictConfig): run config containing inferencer config.
-            device (str): device for tensors and model.
-            dataloaders (dict[DataLoader]): dataloaders for different
-                sets of data.
-            save_path (str): path to save model predictions and other
-                information.
-            metrics (dict): dict with the definition of metrics for
-                inference (metrics[inference]). Each metric is an instance
-                of src.metrics.BaseMetric.
-            batch_transforms (dict[nn.Module] | None): transforms that
-                should be applied on the whole batch. Depend on the
-                tensor name.
-            skip_model_load (bool): if False, require the user to set
-                pre-trained checkpoint path. Set this argument to True if
-                the model desirable weights are defined outside of the
-                Inferencer Class.
+            model (nn.Module): Separation model returning predicted_sources.
+            config (DictConfig): Configuration containing an inferencer section.
+            device (str | torch.device): Device for model inputs.
+            dataloaders (dict[str, DataLoader]): Evaluation loaders keyed by partition.
+            save_path (Path | None): Output root; None disables audio export.
+            metrics (dict | None): Metrics under inference; None disables scoring.
+            batch_transforms (dict | None): Device-side transforms keyed by partition
+                and tensor name.
+            skip_model_load (bool): Keep already loaded model weights instead of reading
+                from_pretrained.
         """
         assert (
             skip_model_load or config.inferencer.get("from_pretrained") is not None
@@ -99,6 +93,16 @@ class Inferencer(BaseTrainer):
         return part_logs
 
     def move_batch_to_device(self, batch):
+        """
+        Move configured tensor fields that exist in this batch.
+
+        Args:
+            batch (dict): Collated model inputs and optional references.
+
+        Returns:
+            batch (dict): The same dictionary with configured tensors on the inference
+                device.
+        """
         for name in self.cfg_trainer.device_tensors:
             if name in batch:
                 batch[name] = batch[name].to(self.device)
@@ -106,25 +110,19 @@ class Inferencer(BaseTrainer):
 
     def process_batch(self, batch_idx, batch, metrics, part):
         """
-        Run batch through the model, compute metrics, and
-        save predictions to disk.
+        Separate one batch, score available references and optionally export audio.
 
-        Save directory is defined by save_path in the inference
-        config and current partition.
+        Files retain their mixture names under <save_path>/<part>/s1 and s2. WAV
+        outputs use FLOAT encoding; other formats use SoundFile defaults.
 
         Args:
-            batch_idx (int): the index of the current batch.
-            batch (dict): dict-based batch containing the data from
-                the dataloader.
-            metrics (MetricTracker): MetricTracker object that computes
-                and aggregates the metrics. The metrics depend on the type
-                of the partition (train or inference).
-            part (str): name of the partition. Used to define proper saving
-                directory.
+            batch_idx (int): Batch position in the partition.
+            batch (dict): Mixture, lengths, filenames and optional references/videos.
+            metrics (MetricTracker | None): Accumulator for source-reference scores.
+            part (str): Dataset partition and output subdirectory name.
+
         Returns:
-            batch (dict): dict-based batch containing the data from
-                the dataloader (possibly transformed via batch transform)
-                and model outputs.
+            batch (dict): Device-side batch with model predictions added.
         """
         batch = self.move_batch_to_device(batch)
         batch = self.transform_batch(batch)  # transform batch on device -- faster
@@ -167,13 +165,16 @@ class Inferencer(BaseTrainer):
 
     def _inference_part(self, part, dataloader):
         """
-        Run inference on a given partition and save predictions
+        Evaluate one partition in eval mode without gradients.
 
         Args:
-            part (str): name of the partition.
-            dataloader (DataLoader): dataloader for the given partition.
+            part (str): Partition name.
+            dataloader (DataLoader): Collated evaluation batches.
+
         Returns:
-            logs (dict): metrics, calculated on the partition.
+            scores (dict): Sample-weighted metrics, or an empty dictionary when no
+                references
+                or metrics are available.
         """
 
         self.is_train = False

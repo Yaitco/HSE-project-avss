@@ -1,3 +1,4 @@
+# Custom-directory inference; references are optional and audio is exported to save_path.
 defaults:
   - model: conv_tasnet
   - metrics: sisnri

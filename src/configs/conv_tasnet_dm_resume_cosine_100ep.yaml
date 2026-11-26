@@ -1,3 +1,4 @@
+# Resume restores Adam LR/state; n_epochs is the final epoch number, not the added epoch count.
 # Restore epoch 100 and Adam state into a new experiment.
 # Adam starts at the checkpoint LR (2.5e-4), not optimizer.lr from the config.
 defaults:

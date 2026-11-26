@@ -1,3 +1,7 @@
+"""
+Shared source matching, length masking and CPU/GPU separation metric execution.
+"""
+
 from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
 from itertools import permutations
@@ -13,6 +17,19 @@ from pystoi import stoi
 
 
 def masked_si_snr(s_hat, s, mask, lengths, eps):
+    """
+    Compute SI-SNR on valid samples after removing each waveform mean.
+
+    Args:
+        s_hat (Tensor): Predicted waveforms (B, C, T).
+        s (Tensor): Broadcast-compatible reference waveforms.
+        mask (Tensor): Boolean valid-sample mask, broadcastable to s_hat.
+        lengths (Tensor): Valid sample counts broadcastable to (B, C, 1).
+        eps (float): Stabilizer for energy ratios.
+
+    Returns:
+        scores (Tensor): Per-source SI-SNR in dB, shaped (B, C).
+    """
     s_hat = torch.where(mask, s_hat, 0.0)
     s = torch.where(mask, s, 0.0)
     s_hat = torch.where(mask, s_hat - s_hat.sum(-1, keepdim=True) / lengths, 0.0)
@@ -28,7 +45,23 @@ def masked_si_snr(s_hat, s, mask, lengths, eps):
 
 @torch.no_grad()
 def prepare_sources(predicted_sources, sources, mixture, lengths, eps=1e-8, **batch):
-    """Match reference sources to predictions by mean SI-SNR."""
+    """
+    Match references to predictions using the best mean SI-SNR permutation.
+
+    Args:
+        predicted_sources (Tensor): Predicted sources (B, C, T).
+        sources (Tensor): Reference sources (B, C, T).
+        mixture (Tensor): Input mixtures (B, T).
+        lengths (Tensor | list[int]): Valid audio lengths in samples, shaped (B,).
+        eps (float): SI-SNR energy stabilizer.
+        **batch: Additional batch fields, ignored.
+
+    Returns:
+        prepared (dict): Float32 predictions, reordered targets and mixture on the
+            prediction
+            device; CPU lengths and per-mixture improvement scores with and without
+            permutation matching. Waveforms retain their original means and amplitudes.
+    """
     s_hat = predicted_sources.detach().float()
     s = sources.to(device=s_hat.device, dtype=torch.float32)
     x = mixture.to(device=s_hat.device, dtype=torch.float32)
@@ -59,6 +92,16 @@ def prepare_sources(predicted_sources, sources, mixture, lengths, eps=1e-8, **ba
 
 
 def score_audio_pair(job):
+    """
+    Evaluate one cropped source pair using PESQ or standard STOI.
+
+    Args:
+        job (tuple): Metric kind, prediction array, reference array and sample rate.
+            PESQ uses wideband mode at 16 kHz and narrowband mode otherwise.
+
+    Returns:
+        score (float): Pairwise metric score, rounded through float32.
+    """
     kind, prediction, target, sample_rate = job
     if kind == "pesq":
         mode = "wb" if sample_rate == 16000 else "nb"
@@ -69,11 +112,23 @@ def score_audio_pair(job):
 
 
 def initialize_worker():
+    """
+    Limit each CPU metric worker to one PyTorch thread.
+    """
     torch.set_num_threads(1)
 
 
 @lru_cache(maxsize=None)
 def metric_pool(num_workers):
+    """
+    Reuse a spawn-based process pool for a given CPU worker count.
+
+    Args:
+        num_workers (int): Number of worker processes.
+
+    Returns:
+        pool (ProcessPoolExecutor): Cached executor for pairwise audio metrics.
+    """
     return ProcessPoolExecutor(
         max_workers=num_workers,
         mp_context=multiprocessing.get_context("spawn"),
@@ -82,11 +137,24 @@ def metric_pool(num_workers):
 
 
 class SeparationMetric(BaseMetric):
-    """Score matched speech separation outputs."""
+    """
+    Evaluate source-matched outputs, with optional CPU processing for perceptual
+    metrics.
+    """
 
     needs_cpu = True
 
     def __init__(self, sample_rate=16000, name=None, num_workers=4, eps=1e-8):
+        """
+        Configure pairwise metric evaluation.
+
+        Args:
+            sample_rate (int): Audio sample rate in Hz.
+            name (str | None): Name used in metric logs.
+            num_workers (int): CPU worker count; one evaluates pairs in the caller
+                process.
+            eps (float): Stabilizer used during shared SI-SNR source matching.
+        """
         super().__init__(name=name)
         self.sample_rate = sample_rate
         self.num_workers = num_workers
@@ -94,6 +162,17 @@ class SeparationMetric(BaseMetric):
 
     @torch.no_grad()
     def __call__(self, prepared=None, **batch):
+        """
+        Prepare matching once or evaluate an already prepared batch.
+
+        Args:
+            prepared (dict | None): Output of prepare_sources, optionally copied to CPU.
+            **batch: Predictions, references, mixture and lengths when prepared is
+                absent.
+
+        Returns:
+            score (float): Mean metric score for the batch.
+        """
         if prepared is None:
             prepared = prepare_sources(eps=self.eps, **batch)
             if self.needs_cpu:
@@ -101,6 +180,15 @@ class SeparationMetric(BaseMetric):
         return self.score_batch(prepared)
 
     def score_batch(self, prepared):
+        """
+        Average the perceptual score over every mixture/source pair.
+
+        Args:
+            prepared (dict): Source-matched CPU tensors with valid sample lengths.
+
+        Returns:
+            score (float): Mean PESQ or STOI score across batch and source axes.
+        """
         jobs = []
         for b, length in enumerate(prepared["lengths"].tolist()):
             for i in range(prepared["targets"].size(1)):
@@ -116,11 +204,29 @@ class SeparationMetric(BaseMetric):
 
 
 def cpu_sources(prepared):
+    """
+    Copy prepared tensors to CPU without changing source ordering.
+
+    Args:
+        prepared (dict): Output of prepare_sources.
+
+    Returns:
+        prepared_cpu (dict): The same fields backed by CPU tensors.
+    """
     return {name: value.cpu() for name, value in prepared.items()}
 
 
 def calculate_metrics(metric_funcs, batch):
-    """Calculate batch metrics, reusing source matching where possible."""
+    """
+    Evaluate metrics while sharing SI-SNR matching and CPU copies by epsilon.
+
+    Args:
+        metric_funcs (list[BaseMetric]): Metrics to evaluate.
+        batch (dict): Predictions, reference sources, mixture and valid lengths.
+
+    Returns:
+        scores (dict[str, float]): One batch-mean scalar per metric name.
+    """
     results = {}
     prepared_batches = {}
     cpu_batches = {}

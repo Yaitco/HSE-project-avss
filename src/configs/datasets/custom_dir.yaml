@@ -1,3 +1,4 @@
+# Read audio/mix and optional paired references from data_dir; enable mouths for AV models.
 custom:
   _target_: src.datasets.custom_dir_dataset.CustomDirDataset
   data_dir: ${data_dir}

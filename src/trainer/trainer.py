@@ -1,3 +1,7 @@
+"""
+Separation training steps, validation metrics and model performance reporting.
+"""
+
 from src.metrics.tracker import MetricTracker
 from src.metrics.separation_metric import calculate_metrics
 from src.trainer.base_trainer import BaseTrainer
@@ -12,27 +16,24 @@ from time import perf_counter
 
 class Trainer(BaseTrainer):
     """
-    Trainer class. Defines the logic of batch logging and processing.
+    Run separation batches with optional FP16 AMP, gradient clipping and metric
+    tracking.
     """
 
     def process_batch(self, batch, metrics: MetricTracker):
         """
-        Run batch through the model, compute metrics, compute loss,
-        and do training step (during training stage).
+        Move inputs, run the model and loss, and update the optimizer in training mode.
 
-        The function expects that criterion aggregates all losses
-        (if there are many) into a single one defined in the 'loss' key.
+        AMP applies to the model forward pass. Training timings cover zero_grad,
+        forward, loss, backward, clipping and the optimizer step, with CUDA synchronization;
+        data transfer, metric evaluation and logging are outside this timer.
 
         Args:
-            batch (dict): dict-based batch containing the data from
-                the dataloader.
-            metrics (MetricTracker): MetricTracker object that computes
-                and aggregates the metrics. The metrics depend on the type of
-                the partition (train or inference).
+            batch (dict): Collated mixtures, reference sources and optional videos.
+            metrics (MetricTracker): Accumulator for losses and partition metrics.
+
         Returns:
-            batch (dict): dict-based batch containing the data from
-                the dataloader (possibly transformed via batch transform),
-                model outputs, and losses.
+            batch (dict): Device-side batch with predictions and scalar losses added.
         """
         batch = self.move_batch_to_device(batch)
         batch = self.transform_batch(batch)  # transform batch on device -- faster
@@ -80,28 +81,26 @@ class Trainer(BaseTrainer):
 
     def _log_batch(self, batch_idx, batch, mode="train"):
         """
-        Log data from batch. Calls self.writer.add_* to log data
-        to the experiment tracker.
+        Update the training performance table at a logging boundary.
 
         Args:
-            batch_idx (int): index of the current batch.
-            batch (dict): dict-based batch after going through
-                the 'process_batch' function.
-            mode (str): train or inference. Defines which logging
-                rules to apply.
+            batch_idx (int): Batch position in the partition.
+            batch (dict): Processed batch.
+            mode (str): Partition name; only train updates step timing.
         """
-        # method to log data from you batch
-        # such as audio, text or images, for example
-
-        # logging scheme might be different for different partitions
         if mode == "train":  # the method is called only every self.log_step steps
-            # Log Stuff
             self.log_training_time()
         else:
-            # Log Stuff
             pass
 
     def log_performance(self):
+        """
+        Save initial weights and log parameter count, FLOPs, inference time and memory.
+
+        Uses a single 32000-sample input plus configured performance_inputs. Timing
+        uses five warmup and ten measured forwards with the configured AMP setting.
+        The caller invokes this before model compilation; model mode is restored.
+        """
         self.training_step_times = []
         weights_path = self.checkpoint_dir / "model_weights.pth"
         weights_path.parent.mkdir(parents=True, exist_ok=True)
@@ -165,6 +164,9 @@ class Trainer(BaseTrainer):
         )
 
     def log_training_time(self):
+        """
+        Log mean synchronized training-step time, excluding the first five steps.
+        """
         times = self.training_step_times[5:]
 
         if not times:

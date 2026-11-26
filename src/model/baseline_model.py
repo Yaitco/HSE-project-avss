@@ -1,10 +1,14 @@
+"""
+Legacy vector-classification baseline with parameter-count reporting.
+"""
+
 from torch import nn
 from torch.nn import Sequential
 
 
 class BaselineModel(nn.Module):
     """
-    Simple MLP
+    Legacy three-layer MLP classifier for vector inputs.
     """
 
     def __init__(self, n_feats, n_class, fc_hidden=512):
@@ -17,7 +21,7 @@ class BaselineModel(nn.Module):
         super().__init__()
 
         self.net = Sequential(
-            # people say it can approximate any function...
+            # Two hidden ReLU layers followed by class logits.
             nn.Linear(in_features=n_feats, out_features=fc_hidden),
             nn.ReLU(),
             nn.Linear(in_features=fc_hidden, out_features=fc_hidden),
@@ -27,18 +31,20 @@ class BaselineModel(nn.Module):
 
     def forward(self, data_object, **batch):
         """
-        Model forward method.
+        Classify a batch of feature vectors.
 
         Args:
-            data_object (Tensor): input vector.
+            data_object (Tensor): Feature vectors (B, n_feats).
+            **batch: Additional batch fields, ignored.
+
         Returns:
-            output (dict): output dict containing logits.
+            output (dict): logits with shape (B, n_class).
         """
         return {"logits": self.net(data_object)}
 
     def __str__(self):
         """
-        Model prints with the number of parameters.
+        Append total and trainable parameter counts to the module representation.
         """
         all_parameters = sum([p.numel() for p in self.parameters()])
         trainable_parameters = sum(

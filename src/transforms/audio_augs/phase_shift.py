@@ -1,3 +1,7 @@
+"""
+Apply an independent constant Hilbert phase rotation to each source.
+"""
+
 import random
 
 import numpy as np
@@ -8,13 +12,8 @@ from torch import nn
 
 
 class PhaseShift(nn.Module):
-    """Rotate each source's phase independently before MixSources.
-
-    Inputs/outputs: sample['s1'] and sample['s2'], real float32 tensors [T].
-    p is the probability per source; phase_range is in degrees.
-    Use one angle for the entire waveform of a selected source.
-    Preserve shape, dtype, device and other sample fields.
-    Recompute the mixture afterwards with MixSources.
+    """
+    Apply an independent constant Hilbert phase rotation to each source.
     """
 
     def __init__(
@@ -23,16 +22,30 @@ class PhaseShift(nn.Module):
         phase_range: tuple[float, float] = (-180.0, 180.0),
         eps: float = 1e-8,
     ):
+        """
+        Configure constant phase rotations for CPU waveforms.
+
+        Args:
+            p (float): Application probability for each source independently.
+            phase_range (tuple[float, float]): Uniform rotation bounds in degrees.
+            eps (float): RMS floor used to avoid amplifying degenerate Hilbert outputs.
+        """
         super().__init__()
         self.p = p
         self.phase_range = phase_range
         self.eps = eps
 
     def _transform(self, audio: torch.Tensor, phase_degrees: float) -> torch.Tensor:
-        """Return cos(theta) * audio - sin(theta) * Hilbert(audio).
+        """
+        Rotate the analytic signal and retain its real component.
 
-        theta is phase_degrees converted to radians. At 0 degrees, return
-        the original waveform; at 180 degrees, obtain polarity inversion.
+        Args:
+            audio (Tensor): Mono CPU waveform (T,).
+            phase_degrees (float): Constant rotation angle; 180 degrees inverts
+                polarity.
+
+        Returns:
+            shifted (Tensor): Waveform with the original shape and dtype.
         """
         x = audio.numpy()
 
@@ -48,6 +61,16 @@ class PhaseShift(nn.Module):
         )
 
     def forward(self, sample: dict) -> dict:
+        """
+        Rotate selected sources and restore RMS unless the result is degenerate.
+
+        Args:
+            sample (dict): Unpacked s1 and s2 waveforms (T,); run before MixSources.
+
+        Returns:
+            sample (dict): The same dictionary with updated sources and other fields
+                preserved.
+        """
         for speaker in ("s1", "s2"):
             if self.p < torch.rand(1):
                 continue

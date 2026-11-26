@@ -1,3 +1,4 @@
+# ConvTasNet audio settings plus shared video extraction and pre-TCN fusion.
 defaults:
   - conv_tasnet
   - _self_

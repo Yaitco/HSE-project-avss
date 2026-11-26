@@ -1,3 +1,4 @@
+# Step after validation using SI-SNRi; patience and threshold are measured in epochs and dB.
 _target_: torch.optim.lr_scheduler.ReduceLROnPlateau
 mode: max
 factor: 0.5

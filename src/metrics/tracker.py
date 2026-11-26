@@ -1,9 +1,13 @@
+"""
+Sample-weighted accumulation and reporting of scalar metrics.
+"""
+
 import pandas as pd
 
 
 class MetricTracker:
     """
-    Class to aggregate metrics from many batches.
+    Accumulate weighted scalar means between explicit resets.
     """
 
     def __init__(self, *keys, writer=None):
@@ -28,12 +32,12 @@ class MetricTracker:
 
     def update(self, key, value, n=1):
         """
-        Update metrics DataFrame with new value.
+        Accumulate a weighted scalar observation.
 
         Args:
-            key (str): metric name.
-            value (float): metric value on the batch.
-            n (int): how many times to count this value.
+            key (str): Registered metric name.
+            value (float): Batch-mean metric value.
+            n (int): Observation weight, normally the number of mixtures in the batch.
         """
         # if self.writer is not None:
         #     self.writer.add_scalar(key, value)

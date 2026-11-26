@@ -1,3 +1,7 @@
+"""
+Named metric interface used by training and inference trackers.
+"""
+
 from abc import abstractmethod
 
 
@@ -16,7 +20,12 @@ class BaseMetric:
     @abstractmethod
     def __call__(self, **batch):
         """
-        Defines metric calculation logic for a given batch.
-        Can use external functions (like TorchMetrics) or custom ones.
+        Evaluate one batch; concrete metrics implement this interface.
+
+        Args:
+            **batch: Named tensors and metadata required by the metric.
+
+        Returns:
+            score (float): Batch-mean metric value.
         """
         raise NotImplementedError()

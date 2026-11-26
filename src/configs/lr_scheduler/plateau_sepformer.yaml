@@ -1,3 +1,4 @@
+# SepFormer validation SI-SNRi scheduler with patience=2 and reduction factor 0.5.
 _target_: torch.optim.lr_scheduler.ReduceLROnPlateau
 mode: max
 factor: 0.5

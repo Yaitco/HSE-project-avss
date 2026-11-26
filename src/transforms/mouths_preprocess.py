@@ -1,26 +1,41 @@
-"""Scaffold for preprocessing mouth crops before collate and VideoEncoder."""
+"""
+Center-crop, scale and normalize grayscale mouth videos on CPU.
+"""
 
 import torch
 from torch import nn
 
 
 class MouthsPreprocess(nn.Module):
-    """Process sample['mouths1'] and sample['mouths2'] on CPU.
-
-    Each input: uint8 tensor [F, H, W], with values in [0, 255].
-    Each output: float32 tensor [1, F, crop_size, crop_size].
-    The leading dimension is the grayscale channel, not the batch.
-    Preserve frame count/order and all other fields of the sample.
-    After collate, VideoEncoder receives [B, 1, F, crop_size, crop_size].
+    """
+    Center-crop, scale and normalize grayscale mouth videos on CPU.
     """
 
     def __init__(self, crop_size: int = 88, mean: float = 0.421, std: float = 0.165):
+        """
+        Configure mouth-crop preprocessing.
+
+        Args:
+            crop_size (int): Side length of the centered square crop.
+            mean (float): Mean subtracted after dividing pixel values by 255.
+            std (float): Standard deviation used after centering.
+        """
         super().__init__()
         self.crop_size = crop_size
         self.mean = mean
         self.std = std
 
     def forward(self, sample: dict) -> dict:
+        """
+        Preprocess both videos while preserving frame order and sample metadata.
+
+        Args:
+            sample (dict): mouths1 and mouths2 as uint8 tensors (F, H, W).
+
+        Returns:
+            sample (dict): The same dictionary with float32 videos (1, F, crop_size,
+                crop_size).
+        """
         for name in ("mouths1", "mouths2"):
             mouths = sample[name]
             H, W = mouths.shape[1:]

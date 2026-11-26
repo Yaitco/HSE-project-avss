@@ -1,15 +1,38 @@
+"""
+Audio-only SepFormer with overlapping chunks and dual-path attention.
+"""
+
 import torch
 import torch.nn.functional as F
 from torch import nn
 
 
 class Chunk(nn.Module):
+    """
+    Split time-major features into overlapping, boundary-padded chunks.
+    """
+
     def __init__(self, chunk_size: int = 250) -> None:
+        """
+        Configure the chunk size and half-chunk hop.
+
+        Args:
+            chunk_size (int): Frames per chunk; hop size is chunk_size // 2.
+        """
         super().__init__()
         self.chunk_size = chunk_size
         self.step = chunk_size // 2
 
     def forward(self, features: torch.Tensor) -> torch.Tensor:
+        """
+        Pad the time axis and unfold it into half-overlapping chunks.
+
+        Args:
+            features (Tensor): Features (B, K, D).
+
+        Returns:
+            chunks (Tensor): Features (B, chunk_size, I, D).
+        """
         remaining = features.size(1) % self.step
         if remaining == 0:
             padding_right = self.step
@@ -21,12 +44,32 @@ class Chunk(nn.Module):
 
 
 class OverlapAdd(nn.Module):
+    """
+    Sum overlapping chunks and remove the boundary padding.
+    """
+
     def __init__(self, chunk_size: int = 250) -> None:
+        """
+        Configure the overlap-add grid.
+
+        Args:
+            chunk_size (int): Frames per chunk; hop size is chunk_size // 2.
+        """
         super().__init__()
         self.chunk_size = chunk_size
         self.step = chunk_size // 2
 
     def forward(self, chunks: torch.Tensor, length: int) -> torch.Tensor:
+        """
+        Sum source chunks on the original temporal grid.
+
+        Args:
+            chunks (Tensor): Features (B, chunk_size, I, D).
+            length (int): Original feature length before chunk padding.
+
+        Returns:
+            features (Tensor): Summed features (B, length, D).
+        """
         batch_size, chunk_size, num_chunks, d_out = chunks.shape
         padded_length = (num_chunks - 1) * self.step + chunk_size
         chunks = chunks.permute(0, 3, 1, 2).reshape(
@@ -45,11 +88,30 @@ class OverlapAdd(nn.Module):
 
 
 class PositionalEncoding(nn.Module):
+    """
+    Add sinusoidal positions along the sequence axis.
+    """
+
     def __init__(self, d_model: int) -> None:
+        """
+        Configure the positional feature width.
+
+        Args:
+            d_model (int): Transformer feature dimension.
+        """
         super().__init__()
         self.d_model = d_model
 
     def forward(self, features: torch.Tensor) -> torch.Tensor:
+        """
+        Add sinusoidal positions along the sequence axis
+
+        Args:
+            features (Tensor): Sequence features (B, K, d_model).
+
+        Returns:
+            features (Tensor): Updated features with the same shape.
+        """
         pos = torch.arange(features.size(1), device=features.device)
         # encoding = torch.zeros(1, features.size(1), self.d_model, device=features.device)
         encoding = torch.zeros_like(features[:1])
@@ -63,9 +125,22 @@ class PositionalEncoding(nn.Module):
 
 
 class TransformerLayer(nn.Module):
+    """
+    Apply pre-normalized self-attention and a residual feed-forward network.
+    """
+
     def __init__(
         self, d_model: int, num_heads: int = 8, d_ff: int = 1024, dropout: float = 0.0
     ) -> None:
+        """
+        Configure attention and feed-forward layers.
+
+        Args:
+            d_model (int): Transformer feature dimension.
+            num_heads (int): Number of attention heads.
+            d_ff (int): Transformer feed-forward hidden dimension.
+            dropout (float): Dropout probability in attention and feed-forward layers.
+        """
         super().__init__()
         self.attention_norm = nn.LayerNorm(d_model)
         self.attention = nn.MultiheadAttention(
@@ -83,6 +158,15 @@ class TransformerLayer(nn.Module):
         )
 
     def forward(self, features: torch.Tensor) -> torch.Tensor:
+        """
+        Apply pre-normalized self-attention and a residual feed-forward network
+
+        Args:
+            features (Tensor): Sequence features (B, K, d_model).
+
+        Returns:
+            features (Tensor): Updated features with the same shape.
+        """
         normalized = self.attention_norm(features)
         attention_out, _ = self.attention(
             normalized, normalized, normalized, need_weights=False
@@ -95,6 +179,10 @@ class TransformerLayer(nn.Module):
 
 
 class TransformerBlock(nn.Module):
+    """
+    Apply positional encoding and Transformer layers with an outer residual.
+    """
+
     def __init__(
         self,
         d_model: int,
@@ -103,6 +191,16 @@ class TransformerBlock(nn.Module):
         d_ff: int = 1024,
         dropout: float = 0.0,
     ) -> None:
+        """
+        Configure the Transformer stack.
+
+        Args:
+            d_model (int): Transformer feature dimension.
+            num_layers (int): Transformer layers in each intra/inter stack.
+            num_heads (int): Number of attention heads.
+            d_ff (int): Transformer feed-forward hidden dimension.
+            dropout (float): Dropout probability in attention and feed-forward layers.
+        """
         super().__init__()
         self.positional = PositionalEncoding(d_model)
         self.layers = nn.ModuleList(
@@ -113,6 +211,15 @@ class TransformerBlock(nn.Module):
         )
 
     def forward(self, features: torch.Tensor) -> torch.Tensor:
+        """
+        Apply positional encoding and Transformer layers with an outer residual
+
+        Args:
+            features (Tensor): Sequence features (B, K, d_model).
+
+        Returns:
+            features (Tensor): Updated features with the same shape.
+        """
         residual = features
         features = self.positional(features)
 
@@ -123,6 +230,10 @@ class TransformerBlock(nn.Module):
 
 
 class SepFormerBlock(nn.Module):
+    """
+    Alternate intra-chunk and inter-chunk attention with global normalization.
+    """
+
     def __init__(
         self,
         d_model: int,
@@ -131,6 +242,16 @@ class SepFormerBlock(nn.Module):
         d_ff: int = 1024,
         dropout: float = 0.0,
     ) -> None:
+        """
+        Configure the intra/inter attention stacks.
+
+        Args:
+            d_model (int): Transformer feature dimension.
+            num_layers (int): Transformer layers in each intra/inter stack.
+            num_heads (int): Number of attention heads.
+            d_ff (int): Transformer feed-forward hidden dimension.
+            dropout (float): Dropout probability in attention and feed-forward layers.
+        """
         super().__init__()
         self.intra_transformer = TransformerBlock(
             d_model, num_layers, num_heads, d_ff, dropout
@@ -142,6 +263,15 @@ class SepFormerBlock(nn.Module):
         self.inter_norm = nn.GroupNorm(1, d_model, eps=1e-8)
 
     def forward(self, chunks: torch.Tensor) -> torch.Tensor:
+        """
+        Apply attention within chunks and across chunk positions.
+
+        Args:
+            chunks (Tensor): Chunked features (B, chunk_size, I, d_model).
+
+        Returns:
+            chunks (Tensor): Updated features with the same shape.
+        """
         batch_size, chunk_size, num_chunks, d_model = chunks.shape
 
         features = chunks.permute(0, 2, 1, 3).reshape(
@@ -162,6 +292,10 @@ class SepFormerBlock(nn.Module):
 
 
 class MaskingNetwork(nn.Module):
+    """
+    Predict nonnegative source masks with repeated dual-path Transformer blocks.
+    """
+
     def __init__(
         self,
         n_feats: int = 256,
@@ -174,6 +308,20 @@ class MaskingNetwork(nn.Module):
         d_ff: int = 1024,
         dropout: float = 0.0,
     ) -> None:
+        """
+        Configure source-mask estimation.
+
+        Args:
+            n_feats (int): Number of audio encoder filters.
+            d_model (int): Transformer feature dimension.
+            num_sources (int): Number of separated sources.
+            chunk_size (int): Frames per chunk; hop size is chunk_size // 2.
+            num_blocks (int): Number of dual-path separator blocks.
+            num_layers (int): Transformer layers in each intra/inter stack.
+            num_heads (int): Number of attention heads.
+            d_ff (int): Transformer feed-forward hidden dimension.
+            dropout (float): Dropout probability in attention and feed-forward layers.
+        """
         super().__init__()
 
         self.n_feats = n_feats
@@ -200,6 +348,16 @@ class MaskingNetwork(nn.Module):
         )
 
     def forward(self, h: torch.Tensor, **batch) -> dict[str, torch.Tensor]:
+        """
+        Project, chunk and process features to form source masks.
+
+        Args:
+            h (Tensor): Encoder features (B, n_feats, K).
+            **batch: Additional batch fields, ignored.
+
+        Returns:
+            output (dict): masks with shape (B, num_sources, n_feats, K).
+        """
         batch_size, _, length = h.shape
         features = self.input_projection(self.norm(h)).transpose(1, 2)
         chunks = self.Chunk(features)
@@ -227,6 +385,10 @@ class MaskingNetwork(nn.Module):
 
 
 class SepFormer(nn.Module):
+    """
+    Separate mono mixtures with a learned waveform encoder and dual-path masks.
+    """
+
     def __init__(
         self,
         n_feats=256,
@@ -239,6 +401,20 @@ class SepFormer(nn.Module):
         d_ff=1024,
         dropout=0.0,
     ):
+        """
+        Configure the waveform encoder, masking network and decoder.
+
+        Args:
+            n_feats (int): Number of audio encoder filters.
+            d_model (int): Transformer feature dimension.
+            num_sources (int): Number of separated sources.
+            chunk_size (int): Frames per chunk; hop size is chunk_size // 2.
+            num_blocks (int): Number of dual-path separator blocks.
+            num_layers (int): Transformer layers in each intra/inter stack.
+            num_heads (int): Number of attention heads.
+            d_ff (int): Transformer feed-forward hidden dimension.
+            dropout (float): Dropout probability in attention and feed-forward layers.
+        """
         super().__init__()
 
         self.num_sources = num_sources
@@ -265,6 +441,16 @@ class SepFormer(nn.Module):
         )
 
     def forward(self, mixture: torch.Tensor, **batch):
+        """
+        Pad to the encoder stride, separate sources and trim decoded audio.
+
+        Args:
+            mixture (Tensor): Mono mixtures (B, T).
+            **batch: Additional batch fields, ignored.
+
+        Returns:
+            output (dict): predicted_sources with shape (B, num_sources, T).
+        """
         batch_size, length = mixture.shape
 
         padded_length = max(length, 16)

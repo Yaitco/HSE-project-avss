@@ -1,3 +1,4 @@
+# Shared DataLoader defaults; the loader factory sets sampler, shuffle and drop_last.
 _target_: torch.utils.data.DataLoader
 batch_size: 10
 num_workers: 2

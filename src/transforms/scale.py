@@ -1,14 +1,20 @@
+"""
+Random scalar scaling for legacy tensor-transform pipelines.
+"""
+
 import torch
 from torch import nn
 
 
 class RandomScale1D(nn.Module):
     """
-    Randomly Scale 1D Input. Dummy Example of an augmentation.
-    Used as an instance transform.
+    Multiply a tensor by one scalar drawn from a standard normal distribution.
     """
 
     def __init__(self):
+        """
+        Initialize the stateless random scaling transform.
+        """
         super().__init__()
 
     def forward(self, x):

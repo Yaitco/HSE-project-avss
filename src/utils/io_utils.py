@@ -1,3 +1,7 @@
+"""
+Project-root paths and ordered JSON file utilities.
+"""
+
 import json
 from collections import OrderedDict
 from pathlib import Path

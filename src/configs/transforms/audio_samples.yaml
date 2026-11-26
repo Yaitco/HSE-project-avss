@@ -1,4 +1,4 @@
-# Each transform receives and returns a complete sample dictionary on CPU.
+# CPU sample pipeline: source augmentation, mixing, mixture augmentation, source packing.
 source_augmentations:
   _target_: torch.nn.Sequential
   _args_: []

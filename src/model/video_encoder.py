@@ -1,28 +1,24 @@
-"""Adapter scaffold for the permitted pretrained lipreading extractor."""
+"""
+Shared adapter for frame-level pretrained Lipreading features.
+"""
 
 import torch
 from torch import nn
 
 
 class VideoEncoder(nn.Module):
-    """Extract frame-level features for one speaker per batch entry.
-
-    Input: preprocessed grayscale mouth crops [B, 1, F, 88, 88].
-    Output: video features [B, 512, F] for the tested ResNet-18 checkpoint.
-    Reuse the same instance for both speakers; do not create separate weights.
-
-    Preprocessing happens before this module: float32, divide by 255,
-    center crop 88x88, then normalize with mean=0.421 and std=0.165.
-    Audio/video alignment and temporal interpolation belong to fusion.
+    """
+    Wrap Lipreading with channel-first outputs and optional frozen evaluation mode.
     """
 
     def __init__(self, extractor: nn.Module, freeze: bool = True):
-        """Initialize nn.Module and register the supplied pretrained extractor.
+        """
+        Register the extractor and configure its gradient and evaluation state.
 
-        The caller constructs Lipreading with extract_feats=True and loads
-        the matching checkpoint strictly before passing it here.
-        Store freeze. If frozen, disable extractor parameter gradients and
-        put it in eval mode, including its BatchNorm layers.
+        Args:
+            extractor (nn.Module): Pretrained Lipreading module with extract_feats
+                enabled.
+            freeze (bool): Disable extractor gradients and keep it in evaluation mode.
         """
         super().__init__()
         self.freeze = freeze
@@ -32,11 +28,14 @@ class VideoEncoder(nn.Module):
             self.extractor.eval()
 
     def train(self, mode: bool = True):
-        """Apply the parent train(mode), then keep a frozen extractor in eval.
+        """
+        Set wrapper mode while keeping a frozen extractor in evaluation mode.
 
-        Return self, as nn.Module.train does. With freeze=False, let the
-        extractor follow mode. Disabling gradients alone does not prevent
-        BatchNorm running-statistics updates during model.train().
+        Args:
+            mode (bool): Requested training mode for the wrapper.
+
+        Returns:
+            encoder (VideoEncoder): This module.
         """
         super().train(mode)
         if self.freeze:
@@ -44,15 +43,19 @@ class VideoEncoder(nn.Module):
         return self
 
     def forward(self, mouths: torch.Tensor, lengths=None):
-        """Extract [B, F, 512] and transpose to [B, 512, F].
+        """
+        Extract video features and transpose them to channel-first layout.
 
-        lengths contains valid frame counts, not audio sample counts;
-        when omitted, use F for every entry. Pass lengths to the extractor.
-        Use torch.no_grad() for a frozen extractor; preserve gradients when
-        fine-tuning. Its output must remain usable by trainable fusion layers.
+        Frozen extraction uses no_grad so its outputs remain usable by trainable layers.
 
-        Unequal-length videos need separate padding handling upstream; the
-        extractor's convolutional frontend does not mask padded frames.
+        Args:
+            mouths (Tensor): Normalized grayscale crops (B, 1, F, 88, 88).
+            lengths (list[int] | None): Valid frame counts; None uses F for every video.
+
+        Returns:
+            features (Tensor): Video features (B, 512, F). Variable-length videos
+                require
+                separate upstream padding handling.
         """
         if lengths is None:
             lengths = [mouths.shape[2]] * mouths.shape[0]

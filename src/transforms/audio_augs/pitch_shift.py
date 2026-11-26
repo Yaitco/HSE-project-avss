@@ -1,3 +1,7 @@
+"""
+Shift source pitch and optional formants with Praat, preserving source RMS.
+"""
+
 import random
 
 import parselmouth
@@ -7,6 +11,10 @@ from torch import nn
 
 
 class PitchShift(nn.Module):
+    """
+    Shift source pitch and optional formants with Praat, preserving source RMS.
+    """
+
     def __init__(
         self,
         sample_rate: int = 16000,
@@ -17,6 +25,19 @@ class PitchShift(nn.Module):
         pitch_floor: float = 75.0,
         pitch_ceiling: float = 600.0,
     ) -> None:
+        """
+        Configure independent Praat pitch and formant shifts.
+
+        Args:
+            sample_rate (int): Audio sampling rate in Hz.
+            n_steps (float): Absolute uniform pitch-shift bound in semitones.
+            p (float): Application probability for each source independently.
+            eps (float): RMS denominator floor.
+            formant_range (tuple[float, float]): Uniform formant-ratio bounds; (1, 1)
+                preserves formants.
+            pitch_floor (float): Minimum frequency for pitch estimation in Hz.
+            pitch_ceiling (float): Maximum frequency for pitch estimation in Hz.
+        """
         super().__init__()
         self.sample_rate = sample_rate
         self.n_steps = n_steps
@@ -29,9 +50,17 @@ class PitchShift(nn.Module):
     def _transform(
         self, audio: torch.Tensor, steps: float, formant_ratio: float
     ) -> torch.Tensor:
-        """CPU mono waveform [T] -> waveform той же длины и dtype.
+        """
+        Resynthesize one CPU waveform with a new pitch median and formant ratio.
 
-        Нормализация RMS выполняется отдельно в forward.
+        Args:
+            audio (Tensor): Mono CPU waveform (T,).
+            steps (float): Pitch shift in semitones.
+            formant_ratio (float): Praat formant scaling factor.
+
+        Returns:
+            shifted (Tensor): Waveform with the input dtype. RMS normalization is
+                applied in forward.
         """
         sound = parselmouth.Sound(audio, self.sample_rate)
         pitch = call(sound, "To Pitch", 0.01, self.pitch_floor, self.pitch_ceiling)
@@ -48,6 +77,16 @@ class PitchShift(nn.Module):
         return torch.tensor(shifted.values[0].copy(), dtype=audio.dtype)
 
     def forward(self, sample: dict) -> dict:
+        """
+        Shift selected CPU sources with independent draws and restore their RMS.
+
+        Args:
+            sample (dict): Unpacked s1 and s2 waveforms (T,); run before MixSources.
+
+        Returns:
+            sample (dict): The same dictionary with updated sources and other fields
+                preserved.
+        """
         for speaker in ("s1", "s2"):
             if self.p < torch.rand(1):
                 continue

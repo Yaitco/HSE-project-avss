@@ -1,3 +1,7 @@
+"""
+Comet experiment logging with separate partition, step and epoch metadata.
+"""
+
 from datetime import datetime
 
 import numpy as np
@@ -85,15 +89,15 @@ class CometMLWriter:
 
     def set_step(self, step, mode="train", epoch=None):
         """
-        Define current step and mode for the tracker.
+        Set the partition, global step and optional epoch for subsequent records.
 
-        Calculates the difference between method calls to monitor
-        training/evaluation speed.
+        Training throughput is measured only between increasing train steps within
+        the same epoch.
 
         Args:
-            step (int): current step.
-            mode (str): current mode (partition name).
-            epoch (int | None): current epoch; None keeps the previous value.
+            step (int): Global step used on the Comet step axis.
+            mode (str): Partition name used in metric labels.
+            epoch (int | None): Epoch axis value; None retains the previous epoch.
         """
         previous_mode, previous_epoch = self.mode, self.epoch
         self.mode = mode
@@ -195,8 +199,8 @@ class CometMLWriter:
 
         Args:
             audio_name (str): name of the audio to use in the tracker.
-            audio (Path | ndarray): audio in the CometML-friendly format.
-            sample_rate (int): audio sample rate.
+            audio (Tensor): Audio samples, shaped (T,) or (channels, T).
+            sample_rate (int | None): Audio sample rate in Hz.
         """
         audio = audio.detach().cpu().numpy().T
         self.exp.log_audio(
@@ -260,10 +264,37 @@ class CometMLWriter:
         )
 
     def add_images(self, image_names, images):
+        """
+        Unsupported logging operation.
+
+        Raises NotImplementedError.
+
+        Args:
+            image_names (list[str]): Image labels.
+            images (Tensor): Image batch.
+        """
         raise NotImplementedError()
 
     def add_pr_curve(self, curve_name, curve):
+        """
+        Unsupported logging operation.
+
+        Raises NotImplementedError.
+
+        Args:
+            curve_name (str): Curve label.
+            curve: Precision-recall curve data.
+        """
         raise NotImplementedError()
 
     def add_embedding(self, embedding_name, embedding):
+        """
+        Unsupported logging operation.
+
+        Raises NotImplementedError.
+
+        Args:
+            embedding_name (str): Embedding label.
+            embedding: Embedding data.
+        """
         raise NotImplementedError()

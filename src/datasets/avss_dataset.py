@@ -1,3 +1,7 @@
+"""
+Read aligned mixtures, reference sources and optional mouth videos from one split.
+"""
+
 import numpy as np
 import soundfile as sf
 import torch
@@ -11,6 +15,10 @@ from src.utils.io_utils import ROOT_PATH
 
 
 class AvssDataset(Dataset):
+    """
+    Read aligned mixtures, reference sources and optional mouth videos from one split.
+    """
+
     def __init__(
         self,
         split,
@@ -20,6 +28,21 @@ class AvssDataset(Dataset):
         max_examples=None,
         subset_seed=67,
     ):
+        """
+        Index audio triplets and optional videos, with an optional reproducible subset.
+
+        Args:
+            split (str): Dataset split under audio/, including synthetic_val and
+                polarity_val.
+            mouths (bool): Load mouths/<speaker_id>.npz for both sources.
+            data_dir (str | Path | None): Dataset root; None selects
+                data/datasets/dla_dataset.
+            transforms (Callable | None): Transform the complete sample dictionary after
+                loading.
+            max_examples (int | None): Maximum subset size; None keeps the complete
+                split.
+            subset_seed (int): Local random seed used to select the subset.
+        """
         assert split in ["train", "test", "val", "synthetic_val", "polarity_val"]
 
         if data_dir is None:
@@ -74,18 +97,52 @@ class AvssDataset(Dataset):
         self.data = data
 
     def __len__(self):
+        """
+        Return the number of indexed mixtures.
+        """
         return len(self.data)
 
     def _read_audio(self, path):
+        """
+        Read an audio file without resampling.
+
+        Args:
+            path (str | Path): Input audio file.
+
+        Returns:
+            waveform (Tensor): Float32 samples with the file channel layout.
+            sample_rate (int): Sample rate reported by the file.
+        """
         samples, sample_rate = sf.read(path, dtype="float32")
         waveform = torch.from_numpy(samples)
         return waveform, sample_rate
 
     def _read_mouths(self, path):
+        """
+        Read mouth crops from the data array in an NPZ file.
+
+        Args:
+            path (str | Path): Mouth-video archive.
+
+        Returns:
+            mouths (Tensor): Unprocessed frames, normally uint8 with shape (F, H, W).
+        """
         mouths = torch.from_numpy(np.load(path)["data"])
         return mouths
 
     def __getitem__(self, index):
+        """
+        Load an aligned mixture and its sources, then apply sample transforms.
+
+        Args:
+            index (int): Mixture index.
+
+        Returns:
+            sample (dict): Raw mixture, s1 and s2 waveforms (T,), filename and
+                sample_rate;
+                mouths1/mouths2 are included when enabled. Transforms may replace s1/s2
+                with sources of shape (2, T).
+        """
         data = self.data[index]
 
         wf_mix, sample_rate = self._read_audio(data["mix_path"])

@@ -1,3 +1,7 @@
+"""
+Python logging configuration for console output and experiment log files.
+"""
+
 import logging
 import logging.config
 from pathlib import Path

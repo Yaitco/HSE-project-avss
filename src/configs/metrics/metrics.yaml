@@ -1,3 +1,5 @@
+# Permutation-matched metrics; CPU PESQ/STOI share the SI-SNR source assignment.
+# SDRi keeps waveform means by default; evaluation scripts can add SDRi_zero_mean.
 train: []
 
 inference:

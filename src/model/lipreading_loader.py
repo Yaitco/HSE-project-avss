@@ -1,4 +1,6 @@
-"""Scaffold for loading the permitted pretrained Lipreading extractor."""
+"""
+Load the permitted pretrained Lipreading extractor from a local checkout.
+"""
 
 import json
 import sys
@@ -16,11 +18,18 @@ def build_video_encoder(
     checkpoint_path: str = "models/resnet18_mstcn_video.pth.tar",
     freeze: bool = True,
 ) -> VideoEncoder:
-    """Construct Lipreading, strictly load its weights, then wrap in VideoEncoder.
+    """
+    Construct Lipreading, strictly load its checkpoint and wrap frame-level features.
 
-    config_path/checkpoint_path are relative to repo_dir unless absolute.
-    Build on CPU; train.py moves the complete AV model to its target device.
-    Expected raw extractor output: [B, F, 512], not class logits [B, 500].
+    Args:
+        repo_dir (str): Checkout path, absolute or relative to the project root.
+        config_path (str): Architecture JSON path relative to repo_dir, or absolute.
+        checkpoint_path (str): Pretrained weight path relative to repo_dir, or absolute.
+        freeze (bool): Disable gradients and keep extractor normalization layers in eval
+            mode.
+
+    Returns:
+        encoder (VideoEncoder): CPU module producing (B, 512, F) video features.
     """
     repo_path = (ROOT_PATH / Path(repo_dir)).resolve()
     config_file = repo_path / config_path

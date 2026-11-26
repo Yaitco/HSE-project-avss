@@ -1,3 +1,7 @@
+"""
+Length-aware SDR improvement using the shared SI-SNR-based source assignment.
+"""
+
 import torch
 from torchmetrics.functional.audio import signal_distortion_ratio
 
@@ -5,15 +9,39 @@ from src.metrics.separation_metric import SeparationMetric
 
 
 class SDRi(SeparationMetric):
-    """Measure SDR improvement, optionally removing each signal's mean."""
+    """
+    Subtract mixture SDR from prediction SDR and average over mixtures and sources.
+
+    Source assignment comes from SI-SNR matching. TorchMetrics uses a 512-tap
+    distortion filter. Optional mean removal applies equally to predictions,
+    references and the mixture baseline; it changes the evaluation protocol.
+    """
 
     needs_cpu = False
 
     def __init__(self, name="SDRI", zero_mean=False):
+        """
+        Configure SDR improvement and optional DC removal.
+
+        Args:
+            name (str): Metric name used in logs.
+            zero_mean (bool): Remove each valid waveform mean before both SDR
+                calculations.
+        """
         super().__init__(name=name)
         self.zero_mean = zero_mean
 
     def score_batch(self, prepared):
+        """
+        Group equal valid lengths, score source pairs and average their improvement.
+
+        Args:
+            prepared (dict): Matched predictions, targets, mixture and CPU sample
+                lengths.
+
+        Returns:
+            score (float): Mean SDR improvement in dB.
+        """
         predictions = prepared["predictions"]
         targets = prepared["targets"]
         mixture = prepared["mixture"]

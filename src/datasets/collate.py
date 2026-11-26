@@ -1,18 +1,24 @@
+"""
+Build separation batches with padded audio and stacked mouth videos.
+"""
+
 import torch
 from torch.nn.utils.rnn import pad_sequence
 
 
 def collate_fn(dataset_items: list[dict]):
     """
-    Collate and pad fields in the dataset items.
-    Converts individual items into a batch.
+    Pad audio to the longest mixture and stack fixed-size video tensors.
 
     Args:
-        dataset_items (list[dict]): list of objects from
-            dataset.__getitem__.
+        dataset_items (list[dict]): Samples with mixture (T,), filename and a common
+            sample_rate; sources and mouth videos are optional.
+
     Returns:
-        result_batch (dict[Tensor]): dict, containing batch-version
-            of the tensors.
+        batch (dict): mixture (B, T_max), lengths (B,), filenames and sample_rate.
+            sources (B, 2, T_max) is included when every sample has references.
+            Mouth videos are stacked without temporal padding and must have equal
+            shapes.
     """
 
     result_batch = {}

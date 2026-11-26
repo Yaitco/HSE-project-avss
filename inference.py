@@ -1,3 +1,7 @@
+"""
+Hydra entry point for custom-directory separation and optional reference metrics.
+"""
+
 import warnings
 from pathlib import Path
 
@@ -15,12 +19,13 @@ warnings.filterwarnings("ignore", category=UserWarning)
 @hydra.main(version_base=None, config_path="src/configs", config_name="inference")
 def main(config):
     """
-    Main script for inference. Instantiates the model, metrics, and
-    dataloaders. Runs Inferencer to calculate metrics and (or)
-    save predictions.
+    Run configured evaluation loaders and export separated audio.
+
+    Custom inputs may omit references; metrics are then skipped. Relative output
+    paths are resolved against the original working directory.
 
     Args:
-        config (DictConfig): hydra experiment config.
+        config (DictConfig): Model, dataset, metric and inferencer configuration.
     """
     set_random_seed(config.inferencer.seed)
 

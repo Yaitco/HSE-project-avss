@@ -1,3 +1,4 @@
+# Add mouth-video preprocessing to the audio sample pipeline; validation keeps stored mixtures.
 defaults:
   - audio_samples
   - _self_

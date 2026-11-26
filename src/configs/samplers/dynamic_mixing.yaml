@@ -1,3 +1,4 @@
+# Create fresh disjoint source-index pairs each time the train sampler is iterated.
 train:
   _target_: src.datasets.dm_sampler.DynamicMixingSampler
 # n_sources is supplied from the dataset's individual-source pool.
