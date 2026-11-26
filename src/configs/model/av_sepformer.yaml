@@ -1,10 +1,20 @@
+# Match the previous audio-only SepFormer's width, chunk size and layer counts.
 _target_: src.model.av_sepformer.AVSepFormer
+d_model: 256
+encoder_kernel_size: 16
+chunk_size: 250
+num_intra_layers: 4
+num_inter_layers: 4
+num_heads: 8
 d_ff: 1024
 dropout: 0.0
-bias: false
+bias: true
 visual_encoder:
   _target_: src.model.av_sepformer.VisualEncoder
+  d_model: ${model.d_model}
   video_encoder:
     _target_: src.model.lipreading_loader.build_video_encoder
-    repo_dir: data/lipreading
-    checkpoint_path: resnet18_mstcn_video.pth
+    repo_dir: saved/lipreading-extractor
+    config_path: configs/lrw_resnet18_mstcn.json
+    checkpoint_path: models/resnet18_mstcn_video.pth.tar
+    freeze: true

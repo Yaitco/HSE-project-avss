@@ -1,0 +1,29 @@
+# Match the latest SepFormer run: 20,000 dynamic mixtures per logical epoch.
+defaults:
+  - sepformer_dm_phase_cosine_200ep
+  - override model: av_sepformer
+  - override transforms: av_samples
+  - _self_
+
+model:
+  visual_encoder:
+    video_encoder:
+      freeze: true
+
+datasets:
+  train:
+    mouths: true
+  val:
+    mouths: true
+
+loss_function:
+  pit: false # output i corresponds to mouths_i and source i.
+
+trainer:
+  device_tensors: [mixture, sources, mouths1, mouths2]
+  performance_inputs:
+    mouths1: [1, 1, 50, 88, 88]
+    mouths2: [1, 1, 50, 88, 88]
+
+writer:
+  run_name: av_sepformer_dm_cosine_phase180_p05_200ep_b4_frozen_video_seed42

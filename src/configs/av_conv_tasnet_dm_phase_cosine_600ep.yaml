@@ -1,0 +1,13 @@
+# Same AV setup as the 200-epoch run, with cosine decay over all 600 epochs.
+defaults:
+  - av_conv_tasnet_dm_phase_cosine_200ep
+  - _self_
+
+trainer:
+  n_epochs: 600
+
+lr_scheduler:
+  T_max: ${trainer.n_epochs}
+
+writer:
+  run_name: av_conv_tasnet_dm_cosine_phase180_p05_600ep_b16_frozen_video_seed42
