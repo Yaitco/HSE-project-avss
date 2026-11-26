@@ -5,11 +5,13 @@ torchmetrics
 numpy
 tqdm
 matplotlib
-pandas
+pandas==2.3.3
 comet_ml
 scipy
 hydra-core
 soundfile==0.14.0
+pesq==0.0.4
+pystoi==0.4.1
 
 black
 isort
