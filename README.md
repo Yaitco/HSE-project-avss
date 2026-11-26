@@ -164,4 +164,5 @@ We used OpenAI Codex (`gpt-6.2-sol`) to review the repository against the
 course requirements, edit and test parts of [demo.ipynb](demo.ipynb), prepare
 the bundled demo samples, and run inference, evaluation, and benchmark checks.
 The user prompts from the submission review and notebook conversation are in
-[AI_PROMPT_LOG.md](AI_PROMPT_LOG.md).
+[Alex_Karachun_codexchat.md](Alex_Karachun_codexchat.md).
+[YaItco_codexchat.md](YaItco_codexchat.md).
