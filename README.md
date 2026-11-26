@@ -160,7 +160,8 @@ extractor has its own license](https://huggingface.co/YaItco/avss-models/blob/3f
 
 ## Generative AI Disclosure
 
-We used OpenAI Codex (`gpt-6.2-sol`) to review the repository and course
-requirements, run smoke tests and write demo.ipynb (partially).
-The user prompts from both available project sessions are in
+We used OpenAI Codex (`gpt-6.2-sol`) to review the repository against the
+course requirements, edit and test parts of [demo.ipynb](demo.ipynb), prepare
+the bundled demo samples, and run inference, evaluation, and benchmark checks.
+The user prompts from the submission review and notebook conversation are in
 [AI_PROMPT_LOG.md](AI_PROMPT_LOG.md).
